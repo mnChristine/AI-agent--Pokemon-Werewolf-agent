@@ -43,6 +43,14 @@ BASE_STAT_KEYS = ("base_stats", "baseStats", "base")
 ACTUAL_STAT_KEYS = ("stats", "battle_stats", "actual_stats")
 
 DEFAULT_BASE = 80.0
+UNKNOWN_ITEM = {"unknownitem", "unknown", "none", ""}  # the server's placeholder for a hidden item
+NATURES = {  # nature -> (raised stat, lowered stat)
+    "lonely": ("atk", "def"), "brave": ("atk", "spe"), "adamant": ("atk", "spa"), "naughty": ("atk", "spd"),
+    "bold": ("def", "atk"), "relaxed": ("def", "spe"), "impish": ("def", "spa"), "lax": ("def", "spd"),
+    "timid": ("spe", "atk"), "hasty": ("spe", "def"), "jolly": ("spe", "spa"), "naive": ("spe", "spd"),
+    "modest": ("spa", "atk"), "mild": ("spa", "def"), "quiet": ("spa", "spe"), "rash": ("spa", "spd"),
+    "calm": ("spd", "atk"), "gentle": ("spd", "def"), "sassy": ("spd", "spe"), "careful": ("spd", "spa"),
+}
 # Unknown FOES are assumed somewhat stronger than average (conservative).
 CONSERVATIVE_FOE_BASE = {"hp": 85.0, "atk": 100.0, "def": 85.0, "spa": 100.0, "spd": 85.0, "spe": 95.0}
 
@@ -168,10 +176,16 @@ def hp_fraction(d: Any) -> float | None:
         return None
     if d.get("fainted") is True:
         return 0.0
-    for k in ("hp_fraction", "hp_frac", "hp_ratio"):
+    max_hp = first(d, "max_hp", "maxhp", "hp_max")
+    if isinstance(max_hp, (int, float)) and not isinstance(max_hp, bool) and max_hp <= 0:
+        return None  # e.g. an opponent at Team Preview: HP not known yet (max_hp 0), not "fainted"
+    for k in ("current_hp_fraction", "hp_fraction", "hp_frac", "hp_ratio"):
         v = d.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             return max(0.0, min(1.0, float(v)))
+    cur = d.get("current_hp")
+    if isinstance(cur, (int, float)) and isinstance(max_hp, (int, float)) and max_hp > 0:
+        return max(0.0, min(1.0, float(cur) / float(max_hp)))
     for k in ("hp_percent", "hp_pct", "hp_percentage", "percent_hp"):
         v = d.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -262,6 +276,8 @@ def read_move(m: Any, log: DataLog | None = None) -> Move | None:
         bp = float((info or {}).get("base_power", 0))
     acc = server_acc if isinstance(server_acc, (int, float)) and not isinstance(server_acc, bool) else (
         100.0 if server_acc is True else float((info or {}).get("accuracy", 100)))
+    if 0 < acc <= 1.0:
+        acc *= 100.0  # the live server sends accuracy as a 0-1 fraction (1.0 = 100%)
     if log is not None:
         if info is None and source != "server":
             log.unknown("move", mid)
@@ -306,7 +322,7 @@ def build_mon(src: Any, cache: Any = None, *, foe: bool = False, log: DataLog | 
                 mon.ability, mon.sources["ability"] = norm(a), name
         if not mon.item:
             it = first(s, "item", "held_item")
-            if isinstance(it, str):
+            if isinstance(it, str) and norm(it) not in UNKNOWN_ITEM:
                 mon.item, mon.sources["item"] = norm(it), name
         if not mon.moves:
             mv = first(s, "moves", "moveset", "move_list")
@@ -332,6 +348,12 @@ def build_mon(src: Any, cache: Any = None, *, foe: bool = False, log: DataLog | 
     if not mon.base:
         mon.base = dict(CONSERVATIVE_FOE_BASE) if foe else {k: DEFAULT_BASE for k in STAT_KEYS}
         mon.sources["base"] = "default"
+    if not mon.actual and mon.sources.get("base") != "default":
+        for s, name in layers:
+            spread = _stats_from_spread(mon.base, s)
+            if spread:
+                mon.actual, mon.sources["actual"] = spread, name
+                break
     if not mon.types:
         mon.sources["types"] = "default"
     if log is not None:
@@ -352,3 +374,24 @@ def build_mon(src: Any, cache: Any = None, *, foe: bool = False, log: DataLog | 
             mon.boosts = {k: int(v) for k, v in b.items() if isinstance(v, (int, float))}
             mon.sources["boosts"] = "server"
     return mon
+
+
+def _stats_from_spread(base: dict, card: dict) -> dict[str, float]:
+    """Real level-N stats from a card's EVs / IVs / nature (draft cards carry them)."""
+    evs = card.get("evs")
+    if not isinstance(evs, dict) or not all(k in base for k in STAT_KEYS):
+        return {}
+    level = card.get("level") if isinstance(card.get("level"), int) else 50
+    ivs = card.get("ivs") if isinstance(card.get("ivs"), dict) else {}
+    up, down = NATURES.get(norm(card.get("nature", "")), (None, None))
+    out: dict[str, float] = {}
+    for k in STAT_KEYS:
+        ev = int(evs.get(k, 0) or 0)
+        iv = int(ivs.get(k, 31) if ivs.get(k) is not None else 31)
+        core = (2 * base[k] + iv + ev // 4) * level // 100
+        if k == "hp":
+            out[k] = float(core + level + 10)
+        else:
+            mult = 1.1 if k == up else 0.9 if k == down else 1.0
+            out[k] = float(int((core + 5) * mult))
+    return out

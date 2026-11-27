@@ -35,7 +35,7 @@ from .model import build_mon, dicts, first, species_of
 from .opponent import OpponentModel
 from .validation import DataLog, safe_print
 
-_VERSION = "2.0.0"
+_VERSION = "2.0.1"
 
 
 class Budget:
@@ -204,12 +204,20 @@ class PokemonAgent:
         return decision
 
     def _battle_budget(self, raw: dict) -> Budget:
-        """min(config cap, server deadline - 5 s safety, a fair share of the 420 s bank)."""
+        """min(config cap, server deadline - 5 s safety, a fair share of the 420 s bank).
+        Uses the server's own clock when it sends one (verified field: observation.clock =
+        {"decision_seconds_left", "bank_seconds_left"}); otherwise our own bookkeeping."""
         cap = self.config.time_cap_s
         server = _server_deadline_seconds(raw)
         if server is not None:
             cap = min(cap, server - 5.0)
-        bank_left = 420.0 - self.memory.think_time
+        obs = raw.get("observation") if isinstance(raw, dict) else None
+        clock = obs.get("clock") if isinstance(obs, dict) else None
+        decision_left = clock.get("decision_seconds_left") if isinstance(clock, dict) else None
+        bank = clock.get("bank_seconds_left") if isinstance(clock, dict) else None
+        if isinstance(decision_left, (int, float)):
+            cap = min(cap, float(decision_left) - 5.0)
+        bank_left = float(bank) if isinstance(bank, (int, float)) else 420.0 - self.memory.think_time
         cap = min(cap, max(0.2, bank_left / 20.0))
         return Budget(cap)
 
@@ -385,6 +393,11 @@ class PokemonAgent:
             if self._log_path is None:
                 self.log_dir.mkdir(parents=True, exist_ok=True)
                 sid = getattr(context, "session_id", None) or getattr(state, "session_id", "") or "game"
+                seat = getattr(context, "seat_position", None)
+                if seat is None:
+                    seat = getattr(context, "agent_id", None)
+                if seat is not None:
+                    sid = f"{sid}_seat{seat}"  # self-play: one file per seat
                 sid = re.sub(r"[^A-Za-z0-9._-]", "_", str(sid))[:120]  # valid file name on Windows too
                 self._log_path = self.log_dir / f"{sid}.jsonl"
             raw = getattr(state, "raw", {}) or {}

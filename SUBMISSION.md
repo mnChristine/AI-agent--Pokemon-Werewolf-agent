@@ -7,7 +7,7 @@ Fill in the `TODO` lines before the submission deadline.
 
 - **Team / entry name:** TODO
 - **Submitted commit ID (full SHA):** TODO, i.e. the latest commit on the default branch at the deadline
-- **Pokémon agent version:** `agent.pokemon.__version__` = 2.0.0, config `D`
+- **Pokémon agent version:** `agent.pokemon.__version__` = 2.0.1, config `D`
 - **Werewolf agent version:** TODO (teammate)
 
 ## Repository layout

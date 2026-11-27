@@ -501,6 +501,11 @@ def _valid(c0: Cand, c1: Cand, slots: list[dict]) -> bool:
     return True
 
 
+def _hits_ally(c: Cand) -> bool:
+    return (c.kind not in ("switch", "pass", "protect") and c.move is not None and c.move.is_damaging
+            and isinstance(c.target, int) and c.target < 0 and c.move_id != "pollenpuff")
+
+
 def _spec(c: Cand) -> dict:
     """A candidate in the shape resolve.evaluate expects."""
     if c.kind == "switch":
@@ -559,7 +564,9 @@ def decide(template: dict, observation: object, gm, rng: random.Random | None = 
         predictions = gm.opponent.predict(board, gm.battle, values)
         v_now = state_value(board.me, board.foes, list(board.bench.values()), board.foe_bench, board.field, params)
         results = []
-        for h, c0, c1 in scored[: config.prune_pairs]:
+        # Safety guard: never send a damaging move at our own ally (Pollen Puff heals, so it is allowed).
+        safe = [x for x in scored if not (_hits_ally(x[1]) or _hits_ally(x[2]))] or scored
+        for h, c0, c1 in safe[: config.prune_pairs]:
             if budget is not None and budget.remaining() < config.fast_mode_s:
                 info["truncated"] = True
                 break

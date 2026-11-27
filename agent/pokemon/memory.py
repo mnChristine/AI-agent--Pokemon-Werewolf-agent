@@ -88,6 +88,7 @@ class BattleMemory:
         self.weather = ""
         self.terrain = ""
         self._side_of_player: dict[str, str] = {}  # "p1" -> me/foe
+        self._alias: dict[tuple[str, str], str] = {}  # (player, norm(display name)) -> species, e.g. Landorus -> Landorus-Therian
         self._log_seen: list[str] = []
         self.listeners: list[Callable[[list[Event], "BattleMemory"], None]] = []
 
@@ -119,9 +120,30 @@ class BattleMemory:
         return {r.active_slot: r for r in book.values() if r.active_slot is not None and not r.fainted}
 
     # ------------------------------------------------------------------ syncing
+    def _learn_identities(self, obs: Any) -> None:
+        """The live server keys its team dicts by Showdown identity ("p2: Landorus")
+        and gives each entry its species ("landorustherian"). That tells us which
+        Showdown player we are and how log names map to species."""
+        if not isinstance(obs, dict):
+            return
+        for key, side in (("team", ME), ("opponent_team", FOE)):
+            book = obs.get(key)
+            if not isinstance(book, dict):
+                continue
+            for ident, entry in book.items():
+                player, _, name = str(ident).partition(":")
+                player, name = player.strip(), name.strip()
+                sp = species_of(entry) if isinstance(entry, dict) else ""
+                if player and sp:
+                    self._side_of_player.setdefault(player, side)
+                    if name:
+                        self._alias[(player, norm(name))] = sp
+                    self.rec(side, sp)
+
     def sync(self, slots: list[dict], obs: Any) -> list[str]:
         """Merge the current template + observation into memory. Returns notes."""
         notes: list[str] = []
+        self._learn_identities(obs)
         events = self._ingest_log(obs)
         if events:
             notes.append(f"log events: {len(events)}")
@@ -185,11 +207,20 @@ class BattleMemory:
                 self.rec(side, species).status = st
             b = first(d, "boosts", "stat_stages")
             if isinstance(b, dict):
-                self.rec(side, species).boosts = {k: int(v) for k, v in b.items() if isinstance(v, (int, float))}
+                self.rec(side, species).boosts = {k: int(v) for k, v in b.items()
+                                                  if isinstance(v, (int, float)) and v and k in _STATS}
+            r = self.rec(side, species)
             for key, attr in (("ability", "ability"), ("item", "item")):
                 v = d.get(key)
-                if isinstance(v, str) and v:
-                    setattr(self.rec(side, species), attr, norm(v))
+                if isinstance(v, str) and v and norm(v) not in ("unknownitem", "unknown"):
+                    setattr(r, attr, norm(v))
+            if d.get("fainted") is True:
+                self.set_hp(side, species, 0.0, "server")
+            mv = d.get("moves")
+            if side == FOE and isinstance(mv, list):
+                for m in mv:
+                    if isinstance(m, str) and m and r.revealed_moves[norm(m)] == 0:
+                        r.revealed_moves[norm(m)] = 1
         self._read_field(obs)
         for f in list(self.field):
             if self.field[f] < self.turn:
@@ -211,7 +242,8 @@ class BattleMemory:
                 if sp and (hp_fraction(node) is not None or status_of(node) is not None or "boosts" in node):
                     key = norm(sp)
                     is_opp = any(w in path for w in ("opp", "foe", "enemy", "their"))
-                    is_mine = any(w in path for w in ("/my", "self", "own", "/you", "ally", "player_side"))
+                    is_mine = any(w in path for w in ("/my", "self", "own", "/you", "ally", "player_side", "/team",
+                                                      "/active_pokemon", "/available_switches"))
                     if is_opp:
                         side = FOE
                     elif is_mine:
@@ -233,6 +265,27 @@ class BattleMemory:
                         stack.append((path, v))
 
     def _read_field(self, obs: Any) -> None:
+        if isinstance(obs, dict):
+            # Live server format (verified): weather / fields / side_conditions are dicts of
+            # ENUM_NAME -> turn started, e.g. {"PSYCHIC_TERRAIN": 0}, {"TAILWIND": 4}.
+            w = obs.get("weather")
+            if isinstance(w, dict):
+                self.weather = norm(next(iter(w), ""))
+            f = obs.get("fields")
+            if isinstance(f, dict):
+                names = [norm(k) for k in f]
+                self.terrain = next((n for n in names if "terrain" in n), "")
+                if any("trickroom" in n for n in names):
+                    self.field.setdefault("trickroom", self.turn + 4)
+                else:
+                    self.field.pop("trickroom", None)
+            for key, tag in (("side_conditions", "tailwind_me"), ("opponent_side_conditions", "tailwind_foe")):
+                sc = obs.get(key)
+                if isinstance(sc, dict):
+                    if any("tailwind" in norm(k) for k in sc):
+                        self.field.setdefault(tag, self.turn + 3)
+                    else:
+                        self.field.pop(tag, None)
         for d in _dicts(obs):
             for k, v in d.items():
                 lk = norm(k)
@@ -267,6 +320,7 @@ class BattleMemory:
         if not m:
             return None
         player, name = m.group(1), m.group(3).strip()
+        name = self._alias.get((player, norm(name)), name)
         side = self._side_of_player.get(player)
         if side is None:
             key = norm(name)
@@ -288,8 +342,11 @@ class BattleMemory:
             return None
         tag, rest = m.group(1), m.group(2).split("|")
         if tag in ("switch", "drag") and len(rest) >= 2:
-            who = self._who(rest[0])
             species = rest[1].split(",")[0].strip()
+            m_id = _IDENT.match(rest[0].strip())
+            if m_id and species:
+                self._alias[(m_id.group(1), norm(m_id.group(3)))] = species
+            who = self._who(rest[0])
             if who is None:  # learn sides from species
                 m2 = _IDENT.match(rest[0].strip())
                 if m2:
@@ -446,6 +503,7 @@ class BattleMemory:
         return {"turn": self.turn, "mine": pack(self.mine), "foes": pack(self.foes), "field": dict(self.field)}
 
 
+_STATS = {"atk", "def", "spa", "spd", "spe"}
 _PROTECTS = {"protect", "detect", "spikyshield", "kingsshield", "banefulbunker", "silktrap", "burningbulwark",
              "obstruct"}
 

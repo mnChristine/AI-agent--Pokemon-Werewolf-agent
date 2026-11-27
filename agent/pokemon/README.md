@@ -324,7 +324,8 @@ Not changed: the SDK (`altruagent/`), `examples/`, all Werewolf files, and
 | Version | Location | Notes |
 |---|---|---|
 | V1 (1.0.0) | `experiments/baselines/pokemon_a/` | Frozen pre-optimisation agent ("Agent A"), kept for comparisons |
-| V2 (2.0.0) | `agent/pokemon/` | Current agent, default config `D`; every decision log line records `agent_version` and `agent_config` |
+| V2 (2.0.0) | `agent/pokemon/` | Agent D as evaluated in the simulator |
+| V2 (2.0.1) | `agent/pokemon/` | Same strategy, plus live-server data-format fixes (below); every decision log line records `agent_version` and `agent_config` |
 | Results | `experiments/results/` | Raw JSON + Markdown for every reported experiment |
 
 ## Deployment compatibility
@@ -350,6 +351,58 @@ Checked locally:
   written as UTF-8.
 - **Not yet checked:** a real connection to the platform. That needs the
   team's Official Agent Key; see the deployment steps below.
+
+## Live-server validation (first real test match, 2026-11-27)
+
+One self-play test match on the official platform ran end to end: draft,
+Team Preview and battle, `termination_reason=completed`, 0 fallbacks, 0
+errors, and decisions of 12 ms on average (32 ms max). The decision log
+showed what the live payload really contains:
+
+- **Draft.** `available_cards` carry `item`, `ability`, `nature`, `level`,
+  `evs`, `ivs` and `moves`. `rosters` maps each seat id to a list of
+  `{card_id, species}`, and `picks` lists every pick.
+  `decision_timeout_seconds` is 15.
+- **Team Preview.** `your_roster` and `opponent_roster` list full entries.
+  The opponent's entries show `max_hp: 0`, meaning HP is unknown at this
+  point, and `item: "unknown_item"`. A `clock` field is included.
+- **Battle.** The observation includes:
+  - `team` and `opponent_team`, keyed by Showdown identity (`"p2: Landorus"`),
+    with `species`, `current_hp`, `max_hp`, `current_hp_fraction`, `status`,
+    `boosts`, `moves` (revealed moves for foes), `item` and `ability`;
+  - `active_pokemon`, `opponent_active_pokemon`, `available_moves` and
+    `available_switches`;
+  - `weather`, `fields`, `side_conditions` and `opponent_side_conditions`,
+    as dicts like `{"PSYCHIC_TERRAIN": 0}` or `{"TAILWIND": 4}`;
+  - `protocol_log`, the full cumulative Showdown log;
+  - `clock`, with `decision_seconds_left` and `bank_seconds_left`.
+
+  Move options give `accuracy` as a **0–1 fraction** and use upper-case
+  `category` / `move_type`.
+
+Fixes in 2.0.1 — data layer only; the decision algorithm is unchanged:
+
+1. `read_move()` now reads accuracy ≤ 1.0 as a fraction. Before this fix,
+   every move was treated as 1% accurate, so attacks had almost no value.
+2. `hp_fraction()` reads `current_hp_fraction` and `current_hp`/`max_hp`,
+   and returns `None` when `max_hp` is 0.
+3. Battle memory learns Showdown identities from `team` / `opponent_team`
+   and from `|switch|` details. Display names such as "Landorus" and
+   "Indeedee" now map to their form species (Landorus-Therian,
+   Indeedee-F), so HP is no longer tracked on a duplicate record.
+4. Weather, terrain, Trick Room and Tailwind are read from the server's
+   dicts.
+5. The battle budget uses the server `clock`.
+6. `unknown_item` is treated as "item unknown", not as an item.
+7. Real stats are computed from each card's EVs, IVs and nature. For Iron
+   Hands the computed max HP matches the server's 259.
+8. A safety guard means stage 2 never sends a damaging move at our own
+   ally (Pollen Puff excepted).
+9. Self-play logs are written to one file per seat.
+
+`tests/test_pokemon_live_format.py` pins these shapes. Replaying the real
+log through 2.0.1 gave HP sourced from the server for every Pokémon, no
+duplicate records, 0 ally attacks and 0 fallbacks.
 
 ## Tournament deployment
 
