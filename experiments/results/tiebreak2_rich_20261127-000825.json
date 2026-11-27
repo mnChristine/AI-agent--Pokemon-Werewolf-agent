@@ -1,0 +1,46 @@
+[
+  {
+    "agent": "E",
+    "opponent": "D",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.5,
+    "ci95": [
+      0.444,
+      0.556
+    ],
+    "mean_decision_ms": 22.4,
+    "max_decision_ms": 124.9,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.681,
+    "opp_move_acc": 0.491,
+    "seconds": 89.3
+  },
+  {
+    "agent": "D",
+    "opponent": "A",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.728,
+    "ci95": [
+      0.675,
+      0.776
+    ],
+    "mean_decision_ms": 13.8,
+    "max_decision_ms": 76.4,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.01,
+    "opp_category_acc": 0.797,
+    "opp_move_acc": 0.607,
+    "seconds": 68.3
+  }
+]

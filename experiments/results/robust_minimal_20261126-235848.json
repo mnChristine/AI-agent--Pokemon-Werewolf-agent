@@ -1,0 +1,90 @@
+[
+  {
+    "agent": "C",
+    "opponent": "A",
+    "games": 200,
+    "mode": "minimal",
+    "card_mode": "minimal",
+    "win_rate": 0.583,
+    "ci95": [
+      0.513,
+      0.649
+    ],
+    "mean_decision_ms": 9.4,
+    "max_decision_ms": 43.9,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": null,
+    "opp_move_acc": null,
+    "seconds": 40.9
+  },
+  {
+    "agent": "C",
+    "opponent": "greedy",
+    "games": 200,
+    "mode": "minimal",
+    "card_mode": "minimal",
+    "win_rate": 0.655,
+    "ci95": [
+      0.587,
+      0.717
+    ],
+    "mean_decision_ms": 9.6,
+    "max_decision_ms": 42.2,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": null,
+    "opp_move_acc": null,
+    "seconds": 13.5
+  },
+  {
+    "agent": "A",
+    "opponent": "greedy",
+    "games": 200,
+    "mode": "minimal",
+    "card_mode": "minimal",
+    "win_rate": 0.58,
+    "ci95": [
+      0.511,
+      0.646
+    ],
+    "mean_decision_ms": 20.9,
+    "max_decision_ms": 358.5,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": null,
+    "opp_move_acc": null,
+    "seconds": 28.0
+  },
+  {
+    "agent": "D",
+    "opponent": "C",
+    "games": 200,
+    "mode": "minimal",
+    "card_mode": "minimal",
+    "win_rate": 0.53,
+    "ci95": [
+      0.461,
+      0.598
+    ],
+    "mean_decision_ms": 13.8,
+    "max_decision_ms": 63.9,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": null,
+    "opp_move_acc": null,
+    "seconds": 36.9
+  }
+]

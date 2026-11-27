@@ -1,0 +1,24 @@
+[
+  {
+    "agent": "D",
+    "opponent": "C",
+    "games": 400,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.575,
+    "ci95": [
+      0.526,
+      0.623
+    ],
+    "mean_decision_ms": 14.7,
+    "max_decision_ms": 79.5,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.683,
+    "opp_move_acc": 0.502,
+    "seconds": 79.7
+  }
+]

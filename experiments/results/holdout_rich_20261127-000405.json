@@ -1,0 +1,112 @@
+[
+  {
+    "agent": "C",
+    "opponent": "A",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.623,
+    "ci95": [
+      0.567,
+      0.676
+    ],
+    "mean_decision_ms": 10.6,
+    "max_decision_ms": 56.5,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.828,
+    "opp_move_acc": 0.626,
+    "seconds": 63.6
+  },
+  {
+    "agent": "C",
+    "opponent": "greedy",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.778,
+    "ci95": [
+      0.728,
+      0.822
+    ],
+    "mean_decision_ms": 10.4,
+    "max_decision_ms": 45.0,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.898,
+    "opp_move_acc": 0.675,
+    "seconds": 22.1
+  },
+  {
+    "agent": "A",
+    "opponent": "greedy",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.645,
+    "ci95": [
+      0.589,
+      0.697
+    ],
+    "mean_decision_ms": 21.0,
+    "max_decision_ms": 324.6,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": null,
+    "opp_move_acc": null,
+    "seconds": 41.8
+  },
+  {
+    "agent": "C",
+    "opponent": "B",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.608,
+    "ci95": [
+      0.552,
+      0.662
+    ],
+    "mean_decision_ms": 10.9,
+    "max_decision_ms": 84.3,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.808,
+    "opp_move_acc": 0.625,
+    "seconds": 33.5
+  },
+  {
+    "agent": "D",
+    "opponent": "C",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.603,
+    "ci95": [
+      0.547,
+      0.657
+    ],
+    "mean_decision_ms": 15.3,
+    "max_decision_ms": 73.8,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.646,
+    "opp_move_acc": 0.484,
+    "seconds": 62.3
+  }
+]

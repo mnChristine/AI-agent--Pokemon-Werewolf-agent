@@ -1,0 +1,112 @@
+[
+  {
+    "agent": "C_ftv",
+    "opponent": "C",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.523,
+    "ci95": [
+      0.467,
+      0.579
+    ],
+    "mean_decision_ms": 12.0,
+    "max_decision_ms": 62.3,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.688,
+    "opp_move_acc": 0.508,
+    "seconds": 54.8
+  },
+  {
+    "agent": "C_draft",
+    "opponent": "C",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.48,
+    "ci95": [
+      0.424,
+      0.536
+    ],
+    "mean_decision_ms": 13.4,
+    "max_decision_ms": 76.1,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.677,
+    "opp_move_acc": 0.507,
+    "seconds": 56.7
+  },
+  {
+    "agent": "E15",
+    "opponent": "D",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.508,
+    "ci95": [
+      0.452,
+      0.564
+    ],
+    "mean_decision_ms": 20.9,
+    "max_decision_ms": 89.1,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.686,
+    "opp_move_acc": 0.514,
+    "seconds": 81.9
+  },
+  {
+    "agent": "C_ftv",
+    "opponent": "greedy",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.712,
+    "ci95": [
+      0.658,
+      0.76
+    ],
+    "mean_decision_ms": 10.1,
+    "max_decision_ms": 42.0,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.927,
+    "opp_move_acc": 0.681,
+    "seconds": 21.2
+  },
+  {
+    "agent": "C_draft",
+    "opponent": "greedy",
+    "games": 300,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.767,
+    "ci95": [
+      0.716,
+      0.811
+    ],
+    "mean_decision_ms": 13.0,
+    "max_decision_ms": 87.8,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.907,
+    "opp_move_acc": 0.676,
+    "seconds": 26.9
+  }
+]
