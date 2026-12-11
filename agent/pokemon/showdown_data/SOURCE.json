@@ -1,0 +1,19 @@
+{
+  "source": "https://github.com/smogon/pokemon-showdown",
+  "commit": "c7fa6f16503de510c319239b5b2d29d4f7abd8c4",
+  "commit_date": "2026-11-25T02:00:13-07:00",
+  "license": "MIT (see LICENSE in this folder)",
+  "generated_at_utc": "2026-11-27T09:55:23Z",
+  "generator": "tools/showdown/import_showdown_data.py + dump_showdown.mts",
+  "files": {
+    "abilities.json": "ef3e9df6f8ac0f2bd4db688b57bfa90da1f33b3928797671a926bb4b0b0d1f07",
+    "aliases.json": "f57c09582b9bdbdf37db6f6ce6c5ea00bf0a810d4bb44125e3710d5536d73b15",
+    "formats_data.json": "1e850dd0616bcb450dc9506c7e26f9553cfc50e76e1a013679543538eca1b3e6",
+    "items.json": "ae9fe974900b028132758d925208b56ae96914a689e2ceef7786dbb326e05d98",
+    "moves.json": "9ed789046de68d070b5f67480da47601a6e773bc4e073bf32c18e54ba5b24a57",
+    "natures.json": "d4cfd6efd3040bef9fecc0e3341b7af2c81149cb51e3e920758e306a8b84b155",
+    "pokedex.json": "19fceeec0bde28f6e84c91bbdc9aa96d33047f593292e9cdded72248de57cf3b",
+    "typechart.json": "2b657ba762a9106d036447b3a1d2897c2937e952770141b31fe07fbb15b35cfb"
+  },
+  "fields_added_v3_1": "pokedex: evos/prevo/nfe; items: naturalGift (same commit, same dump script)"
+}

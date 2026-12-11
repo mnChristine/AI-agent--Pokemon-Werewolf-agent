@@ -52,6 +52,7 @@ class MonRecord:
     ability: str = ""
     item: str = ""
     item_consumed: bool = False
+    boost_stat: str = ""  # Protosynthesis / Quark Drive stat named by the server log
     seen: bool = False  # has been on the field / in a payload
 
     def certain(self, turn: int) -> bool:
@@ -60,6 +61,7 @@ class MonRecord:
     def leave_field(self) -> None:
         self.active_slot = None
         self.boosts = {}
+        self.boost_stat = ""
         self.protect_streak = 0
         self.last_move = ""
 
@@ -279,13 +281,16 @@ class BattleMemory:
                     self.field.setdefault("trickroom", self.turn + 4)
                 else:
                     self.field.pop("trickroom", None)
-            for key, tag in (("side_conditions", "tailwind_me"), ("opponent_side_conditions", "tailwind_foe")):
+            for key, side in (("side_conditions", ME), ("opponent_side_conditions", FOE)):
                 sc = obs.get(key)
                 if isinstance(sc, dict):
-                    if any("tailwind" in norm(k) for k in sc):
-                        self.field.setdefault(tag, self.turn + 3)
-                    else:
-                        self.field.pop(tag, None)
+                    names = {norm(k) for k in sc}
+                    for what, life in (("tailwind", 3), ("reflect", 5), ("lightscreen", 5), ("auroraveil", 5)):
+                        tag = f"{what}_{side}"
+                        if any(what in n for n in names):
+                            self.field.setdefault(tag, self.turn + life)
+                        else:
+                            self.field.pop(tag, None)
         for d in _dicts(obs):
             for k, v in d.items():
                 lk = norm(k)
@@ -399,6 +404,14 @@ class BattleMemory:
         if tag in ("-ability", "-item", "-enditem") and len(rest) >= 2:
             who = self._who(rest[0])
             return Event(tag[1:], who[0], who[1], arg=norm(rest[1])) if who else None
+        if tag in ("-start", "-end") and len(rest) >= 2:
+            txt = norm(rest[1])
+            for ab in ("protosynthesis", "quarkdrive"):
+                if txt.startswith(ab):
+                    who = self._who(rest[0])
+                    stat = txt[len(ab):]
+                    if who and (tag == "-end" or stat in ("atk", "def", "spa", "spd", "spe")):
+                        return Event("paradox", who[0], who[1], arg="" if tag == "-end" else stat)
         if tag == "-activate" and len(rest) >= 2 and "protect" in norm(rest[1]):
             who = self._who(rest[0])
             return Event("protected", who[0], who[1]) if who else None
@@ -414,6 +427,15 @@ class BattleMemory:
                     self.field.pop("trickroom", None)
             elif "terrain" in norm(rest[0]):
                 self.terrain = norm(rest[0]).replace("move", "") if tag == "-fieldstart" else ""
+        if tag in ("-sidestart", "-sideend") and len(rest) >= 2:
+            what = norm(rest[1]).replace("move", "")
+            side = self._side_of_player.get(rest[0].split(":")[0].strip())
+            if side and what in ("reflect", "lightscreen", "auroraveil"):
+                key = f"{what}_{side}"
+                if tag == "-sidestart":
+                    self.field[key] = self.turn + 5
+                else:
+                    self.field.pop(key, None)
         if tag in ("-sidestart", "-sideend") and len(rest) >= 2 and "tailwind" in norm(rest[1]):
             player = rest[0].split(":")[0].strip()
             side = self._side_of_player.get(player)
@@ -436,7 +458,7 @@ class BattleMemory:
                         other.active_slot == _pos(ev.side, ev.arg):
                     other.leave_field()
             r.active_slot, r.entered_turn = _pos(ev.side, ev.arg), self.turn
-            r.boosts, r.protect_streak = {}, 0
+            r.boosts, r.protect_streak, r.boost_stat = {}, 0, ""
             if ev.value is not None:
                 self.set_hp(ev.side, ev.species, ev.value, "log")
         elif ev.kind in ("damage", "heal") and ev.value is not None:
@@ -459,6 +481,8 @@ class BattleMemory:
             r.item = ev.arg
         elif ev.kind == "enditem":
             r.item, r.item_consumed = ev.arg, True
+        elif ev.kind == "paradox":
+            r.boost_stat = ev.arg
 
     # ------------------------------------------------------------------ our own actions
     def record_my_actions(self, actions: dict[int, dict], slot_species: dict[int, str]) -> None:

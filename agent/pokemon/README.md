@@ -1,8 +1,11 @@
 # Pokémon Agent — `pokemon_vgc_doubles_draft`
 
-A purely algorithmic agent (no LLM, no API key) for the AltruAgent Pokémon
-format: an 18-card snake draft (6 picks each, Item Clause), Team Preview
-(bring 4, lead 2), then a VGC doubles battle.
+An algorithm-first agent for the AltruAgent Pokémon format: an 18-card
+snake draft (6 picks each, Item Clause), Team Preview (bring 4, lead 2),
+then a VGC doubles battle. **Version 3.1.0 ("Agent D+", mechanics coverage)**: the Agent D
+strategy on a Pokémon Showdown knowledge base, with an optional, off-by-default
+LLM advisor (see [V3](#v3-showdown-knowledge-base-and-optional-llm-assistance)).
+The default runs with no LLM and no API key.
 
 It combines:
 - rule-based candidate generation;
@@ -19,7 +22,7 @@ bank.
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/test_pokemon_strategy.py tests/test_pokemon_memory_model.py   # 36 unit tests
+python -m pytest tests/test_pokemon_*.py   # 72 Pokémon unit tests
 python -m agent --check-tournament     # agent/agent.py routes Pokémon games here
 python -m agent --match                # test matches from the Testing page
 ```
@@ -30,6 +33,7 @@ python -m agent --match                # test matches from the Testing page
 | `POKEMON_LOG` | `1` | set to `0` to turn decision logs off |
 | `POKEMON_LOG_DIR` | `logs/pokemon` | JSONL decision logs, one file per game (in `.gitignore`) |
 | `POKEMON_SEED` | random | fixed seed for reproducible tie-breaks |
+| `POKEMON_LLM_MODE` | `off` | `off` / `selective` / `rerank`; other `POKEMON_LLM_*` settings in `.env.example` |
 
 ## Architecture
 
@@ -64,7 +68,7 @@ flowchart TD
 
 ## Data layer (`model.py`, `validation.py`, `data.py`)
 
-**Priority: server > cached observation > local tables > default.** A
+**Priority: server > cached observation > local Showdown database > conservative default.** A
 lower source only fills a gap and never overrides a higher one. Each
 important field records where it came from in `Mon.sources`.
 
@@ -86,9 +90,10 @@ important field records where it came from in `Mon.sources`.
   absent. A fainted Pokémon is `0.0`, and every caller checks `is None`.
   This fixes the old `hp_fraction(...) or mon.hp` bug, which treated 0 HP
   as missing.
-- **Local tables.** About 250 species and 250 moves, hand-written from
-  public Gen 9 knowledge. They are not downloaded from anywhere. Because
-  the server's numbers may differ, the tables are only a fallback.
+- **Local database (since 3.0.0).** A pinned snapshot of Pokémon Showdown's
+  data (`showdown_data/`, commit `c7fa6f1`, MIT). It is read from disk only;
+  nothing is fetched at match time. The hand-written tables of ≤ 2.0.1 were
+  removed and survive only in `experiments/baselines/pokemon_v2_0_1/`.
 
 ## Battle memory (`memory.py`)
 
@@ -325,7 +330,9 @@ Not changed: the SDK (`altruagent/`), `examples/`, all Werewolf files, and
 |---|---|---|
 | V1 (1.0.0) | `experiments/baselines/pokemon_a/` | Frozen pre-optimisation agent ("Agent A"), kept for comparisons |
 | V2 (2.0.0) | `agent/pokemon/` | Agent D as evaluated in the simulator |
-| V2 (2.0.1) | `agent/pokemon/` | Same strategy, plus live-server data-format fixes (below); every decision log line records `agent_version` and `agent_config` |
+| V2 (2.0.1) | `experiments/baselines/pokemon_v2_0_1/` | Same strategy, plus live-server data-format fixes (below); every decision log line records `agent_version` and `agent_config` |
+| V3 (3.0.0) | `experiments/baselines/pokemon_v3_0_0/` | Agent D+: Showdown knowledge base, engine fixes, richer logs, optional LLM (off by default) |
+| V3.1 (3.1.0) | `agent/pokemon/` | Same strategy; every ability / item in the official card pool now modelled (see "Mechanics coverage") |
 | Results | `experiments/results/` | Raw JSON + Markdown for every reported experiment |
 
 ## Deployment compatibility
@@ -404,6 +411,216 @@ Fixes in 2.0.1 — data layer only; the decision algorithm is unchanged:
 log through 2.0.1 gave HP sourced from the server for every Pokémon, no
 duplicate records, 0 ally attacks and 0 fallbacks.
 
+## V3: Showdown knowledge base and optional LLM assistance
+
+### Knowledge base
+
+- **Source.** Pokémon Showdown (`smogon/pokemon-showdown`), commit
+  `c7fa6f16503de510c319239b5b2d29d4f7abd8c4`, MIT licence. The licence,
+  per-file SHA-256 and source notes are in `showdown_data/LICENSE`,
+  `SOURCE.json` and `SOURCE.md`.
+- **Re-import.** `python tools/showdown/import_showdown_data.py [--commit SHA]`
+  (needs git and Node ≥ 22.6, used offline only). It does a sparse clone,
+  dumps the needed fields with `tools/showdown/dump_showdown.mts`, and
+  rewrites the manifest.
+- **What is derived.** `data.py` loads species (types, base stats,
+  abilities, weight, doubles tier), moves (type, category, power, accuracy,
+  priority, target, flags), the type chart, natures, ability and item
+  names. Move tags (spread, Protect, Tailwind, sleep, pivot, multi-hit,
+  fixed or variable power, ...) come from Showdown fields rather than hand
+  lists. Only mechanics constants, such as which moves are Fake Out–like,
+  stay in code.
+- **Priority at match time.** (1) current server observation, (2) valid
+  cached server observation, (3) local Showdown snapshot, (4) conservative
+  default flagged as uncertain. No number is ever produced by an LLM.
+- **Engine additions.** Weight-, HP-, speed- and boost-based power
+  (Low Kick, Heavy Slam, Eruption, Hard Press, Stored Power, Gyro Ball,
+  Electro Ball, Acrobatics, Hex); level-based fixed damage; expected
+  multi-hit counts; Unaware.
+
+### Why Showdown's damage-calc and simulator are not embedded
+
+Both are TypeScript/JavaScript, so the agent would need Node and npm at match
+time, with a separate process per worker on Windows. Against the two real
+matches, the Python engine is already within about 1% of max HP of the
+exact formula (below), so the expected gain is small and the crash risk is
+real. Showdown is therefore used as an **offline oracle**: the data snapshot
+plus `experiments/validation/validate_mechanics.py`, which re-implements
+the exact Gen 9 damage-range formula to check real logs.
+
+### Validation on the real logs (2 self-play matches)
+
+| Check | Result |
+|---|---|
+| Server values vs Showdown | 0 mismatches (18 species, 33 moves × 7 fields); computed max HP 18/18 |
+| Damage events inside the exact Gen 9 range | 92 / 92 (28 of them spread hits) |
+| Agent's expected-damage error | MAE 1.03% of max HP, bias +0.64% |
+| KO-probability calibration | Brier 0.0101 |
+| Turn order (speed / priority / Trick Room) | 72 consistent, 0 violations, 24 undecidable |
+| Residuals (Leftovers, Life Orb, Sitrus) | all as predicted |
+| Protect blocks, friendly fire | no samples in these logs |
+
+Replaying all three real logs through 3.0.0 gives 0 fallbacks, 0 ally
+attacks and no unknown entities, at 29–39 ms per decision.
+
+### Logging
+
+Every decision log line records `agent_version`, `agent_config`, `llm_mode`
+and `showdown_data_commit`. Battle lines also carry:
+- `predicted_damage` and `prediction_check` (last turn's prediction against
+  the HP actually observed);
+- `foe_prediction`, data conflicts and unknowns, and latency;
+- `llm`: when the module is on, its trigger reasons, the algorithm's
+  choice, the LLM's choice, the final choice, `changed`, any error,
+  latency, tokens and estimated cost.
+
+A final `match_result` line records the winner, turns, fallbacks, data
+quality, opponent-model accuracy and LLM totals (calls, changes, errors,
+latency, tokens, cost). It is written from `on_action_result` once the
+post-move state shows the game is over.
+
+### Optional LLM assistance (`llm_assist.py`, Algorithm-First Hybrid)
+
+```
+state → knowledge base → engine → opponent model → joint-action search
+      → confidence assessment → (optional LLM) → validation → action
+```
+
+- **Modes** (`POKEMON_LLM_MODE`):
+  - `off` (default): exactly Agent D+.
+  - `selective`: ask only when the confidence assessment flags the
+    decision.
+  - `rerank`: ask on every eligible decision. This mode is for comparison
+    experiments.
+- **Never asked when:** only one legal choice or a forced switch; the
+  heuristic-only path (low time); less than `POKEMON_LLM_MIN_TIME_S` left;
+  the per-game cap is reached; no key or model configured. In `selective`
+  mode it is also not asked when one candidate leads clearly (this covers
+  safe KOs).
+- **Confidence assessment.** It is more than the score gap:
+  - a close gap relative to the utility σ;
+  - unknown or unmodelled abilities, items or species on the field;
+  - uncertain foe HP;
+  - opponent-prediction entropy;
+  - doubles coordination (redirection, Helping Hand, Protect) and
+    long-term plays (Tailwind, Trick Room, set-up, screens) among the
+    candidates.
+- **What the model sees.** The top `POKEMON_LLM_TOP_K` (5) legal,
+  scored joint actions; our board; the opponent's public and revealed
+  information; the opponent prediction; Python's damage and utility
+  numbers. Its answer is strict JSON, and `choice` is an enum of candidate
+  ids, so it cannot invent an action.
+- **Checks after the answer.** An invalid id, an API error, a timeout or a
+  refusal keeps the algorithm's choice. A *regret guard* rejects a pick
+  whose risk-adjusted score is more than max(8, σ/2) below the best
+  candidate. The final action then goes through the usual legality
+  validation.
+- **Configuration** (`.env`, never committed): `OPENAI_API_KEY`,
+  `POKEMON_LLM_MODEL` (e.g. `gpt-4.1-mini`; there is no built-in default),
+  `OPENAI_BASE_URL`, `POKEMON_LLM_TIMEOUT_S`, `POKEMON_LLM_MAX_CALLS`,
+  `POKEMON_LLM_MIN_TIME_S`, `POKEMON_LLM_TRIGGER`, `POKEMON_LLM_TOP_K`, and
+  optional prices for cost logging. The key goes only into the HTTP
+  Authorization header. It is never logged, and HTTP errors are reported
+  by status code only.
+- **Offline dry run on the real logs** (`experiments/validation/llm_dryrun.py`,
+  stub model, no network), over 60 battle decisions:
+
+  | Mode | Would call | Prompt size |
+  |---|---|---|
+  | `selective` | 32 / 60 | ≈ 1,000 tokens per call |
+  | `rerank` | 52 / 60 | ≈ 1,000 tokens per call |
+
+  The default cap is 8 calls per game, so a game costs at most about 8k input
+  tokens.
+
+### Comparison (Phase 3), honest status
+
+| | Agent D (2.0.1) | Agent D+ (3.0.0, default) | Agent Hybrid |
+|---|---|---|---|
+| Unit tests | pass | 53 / 53 pass | LLM path covered by fake-model tests |
+| Sim, D+ vs D (80 games, seed 7000) | — | **0.537** [0.429, 0.643] | not run |
+| Sim, vs greedy (80 games) | — | 0.775 [0.672, 0.853] | not run |
+| Latency | ≈ 20–35 ms | 27–28 ms mean, 132 ms max | + LLM latency (not measured) |
+| Invalid / fallback rate (sim) | 0 / 0 | 0 / 0 | — |
+| API cost / LLM improvement | — | — | **unknown until real-server games with your own key** |
+
+D+ against D is within noise. This is the expected result, because the
+strategy is unchanged and the simulator cannot show the gains on real data
+(for example the accuracy and HP fixes of 2.0.1, which only matter on the
+server). The Hybrid has **not** been run against a real model. The sandbox
+has no API key, and no result is claimed for it. **Decision rule:** keep
+`POKEMON_LLM_MODE=off` for the tournament unless paired real-server test
+matches show a clear benefit at acceptable latency and cost.
+
+## Mechanics coverage (3.1.0)
+
+Eleven official battles (18 seat logs, 225 battle decisions) showed 18 abilities and
+13 items whose effects the 3.0.0 engine ignored. The server deals from a fixed pool of 46
+cards, so this list is the complete set the agent can meet. Each was implemented in the
+decision code, not just removed from the INFO list:
+
+| Area | Mechanics | Where |
+|---|---|---|
+| Damage | Ruin abilities (x0.75, holder excluded), Protosynthesis / Quark Drive (x1.3 stat; stat from the server log, else Booster Energy / sun / Electric Terrain and the highest stat), Guts, Pixilate (and other -ate), Supreme Overlord, Orichalcum Pulse / Hadron Engine, Eviolite, sand Sp. Def / snow Def, resist berries, Loaded Dice (4.5 hits), Knock Off x1.5 (not vs Booster Energy on a Paradox), Reflect / Light Screen / Aurora Veil (x2732/4096), **Grassy Terrain halves Earthquake / Bulldoze** | `engine._damage`, `engine.move_power` |
+| Speed / priority | Quark Drive / Protosynthesis Speed x1.5, Unburden x2, Gale Wings (+1 at full HP), Prankster, Grassy Glide | `engine.speed`, `engine.priority` (also used by the opponent model) |
+| Survival | Sitrus (+1/4 at 50 %), Wiki / Aguav / Figy / Mago / Iapapa (+1/3 at 25 %), Leftovers, Black Sludge, Grassy Terrain heal, Stamina (+1 Def per hit within the turn) | `resolve.Unit.hp_after`, `resolve.resolve` |
+| Turn effects | Rocky Helmet (1/6) and Rough Skin / Iron Barbs (1/8) on contact, Defiant / Competitive (+2 when a foe lowers a stat), Guts holders not penalised for burn | `resolve.resolve`, `resolve._status_factor` |
+| Status moves | Good as Gold (blocks status moves, also an ally's Helping Hand), Magic Bounce (bounces back), Lum / Chesto and other cure berries, Thermal Exchange / Water Veil burn immunity, Mental Herb vs Taunt / Encore, powder immunity | `engine.status_block`, candidate scoring in `battle.py`, `resolve._support` |
+
+Still partial, and logged as "only partly modelled: …": Thermal Exchange's +1 Atk when hit
+by Fire, Flame Orb's turn-1 burn (the burn itself is read from the server), and Light Clay's
+8-turn screens. Abilities whose effect arrives as server-reported boosts (Intimidate,
+Download) are used through those boosts. New Showdown fields used (same commit `c7fa6f1`,
+same dump script): `pokedex.evos` (Eviolite applies only when not fully evolved) and
+`items.naturalGift` (the type each resist berry weakens).
+
+**Validation on the official logs** (`experiments/validation/results_official_v3_1/`):
+
+| Measure (369 single hits + 13 multi-hit uses) | 3.0.0 engine | 3.1.0 engine |
+|---|---|---|
+| Agent's expected damage, MAE (% of max HP) | 1.72 | **1.22** |
+| … on hits involving the new mechanics: Ruin (24) / Eviolite (4) / Quark Drive (3) / Protosynthesis (10) / Guts (2) | 7.66 / 13.58 / 7.04 / 3.42 / 11.65 | **2.20 / 0.64 / 0.57 / 1.48 / 2.25** |
+| Loaded Dice multi-hit totals (13 uses) | 11.65 | **4.40** |
+| KO-probability Brier score | 0.0184 | **0.0127** |
+| Agent's speed order vs real order (149 decidable pairs) | 148 / 149 | **149 / 149** |
+| Exact Gen 9 formula (validator) inside the real damage range | — | **384 / 384** |
+
+The validator itself had three bugs that the larger sample exposed (Trick Room taken at turn end
+instead of turn start; Multiscale checked after the hit; Grassy Terrain Earthquake); all fixed.
+
+**Decision impact**: replaying the 225 real decisions through 3.0.0 and 3.1.0 with identical
+observations (`experiments/validation/compare_decisions.py`) changes 33 (14.7 %). Examples:
+Helping Hand into an ally Gholdengo (blocked by Good as Gold, seen twice in real play) is no
+longer chosen; Dragonite now prefers Loaded Dice Scale Shot; Ursaluna's burned Facade value
+is no longer discounted. The replay also exposed an older bug: stage 2 scored a status move on
+our own ally the same as on a foe (neither changes HP), so Parting Shot could be aimed at the
+partner on a tie. The ally guard now covers status moves (ally-support moves excepted).
+Whether all this raises the win rate can only be measured on the server; the simulator does
+not model these mechanics, so its 80-game sanity run (3.1.0 vs 3.0.0: 0.55, 95 % CI
+0.44–0.65, 0 invalid actions, 0 fallbacks) only shows that nothing broke.
+
+**Damage-calc / simulator reuse, re-evaluated.** `@smogon/calc` and the Showdown `sim/` are
+TypeScript; using them at match time means a Node runtime and an npm install on the match
+machine and a long-lived subprocess per game worker (a decision makes ~1,000 damage queries,
+far too many for one process launch each). The measured remaining error is 1.22 % of max HP
+for the agent's expected value against 1.01 % for the exact formula's midpoint, so the most a
+perfect calculator could add is about 0.2 percentage points. They stay offline oracles: the
+Showdown checkout regenerates the data snapshot, and `validate_mechanics.py` re-implements
+the exact integer formula to check every real hit.
+
+## Getting match results
+
+The SDK prints each result on the console but never passes it to the agent: on this game
+every `play_action` answer arrives before the battle ends, and the runner fetches the final
+result itself. So no agent log line can contain the winner. 3.1.0 records the shape of each answer as
+`action_result` lines so this can be re-checked. `tools/pokemon_match_report.py` joins the saved
+console output with the decision logs:
+
+```bash
+python -m agent --match 2>&1 | tee -a logs/official_matches.log
+python tools/pokemon_match_report.py        # writes logs/pokemon_match_report.md
+```
+
 ## Tournament deployment
 
 1. Install on your own machine and run the full `pytest`:
@@ -425,15 +642,16 @@ duplicate records, 0 ally attacks and 0 fallbacks.
 
 ## Known limitations
 
-- The real observation schema beyond the verified template fields is
-  unconfirmed. HP, log and field parsing are best-effort until checked
-  against a real test-match log.
-- Damage is an expected-value approximation: assumed EV spreads, no exact
-  rolls, no Tera or Megas, weather and terrain only partially modelled,
-  and pivot moves treated as plain attacks.
+- The live schema has been verified on three real matches, but fields that
+  never appeared there (for example Tera in use, or a Protect block) are
+  still unconfirmed.
+- Damage is an expected-value approximation (1.22 % MAE on 369 real hits); Tera is not
+  modelled. Three effects are only partly modelled (see "Mechanics coverage").
+- The optional LLM path is unit-tested with a fake model only. Its
+  real-world value, latency and cost are unmeasured.
 - Opponent movesets are unknown until revealed or listed on the draft
   card; generic STAB attacks stand in for them.
-- The simulator is simplified and shares the local data tables, so the win
-  rates measure *relative* strength only.
+- The simulator is simplified (it now uses the Showdown snapshot and 27
+  real server cards), so the win rates measure *relative* strength only.
 - The weights (KO curve, λ, ε, T, K, FTV coefficients, denial 0.25) were
   set by hand and checked in the simulator, not tuned on real matches.

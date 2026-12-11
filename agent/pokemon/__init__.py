@@ -5,7 +5,7 @@ The package depends only on the Python standard library, so it can be
 unit-tested without the SDK's network dependencies.
 """
 
-__version__ = "2.0.1"  # V2: agent D (see README). V1 = experiments/baselines/pokemon_a
+__version__ = "3.1.0"  # V3.1: mechanics coverage. 3.0.0 = experiments/baselines/pokemon_v3_0_0
 
 from .player import PokemonAgent
 

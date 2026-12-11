@@ -23,19 +23,21 @@ import os
 import random
 import re
 import sys
+import traceback
 import time
 from pathlib import Path
 from typing import Any
 
-from . import battle, draft, preview
+from . import battle, data, draft, preview
 from .config import CONFIGS, DEFAULT, AgentConfig
 from .data import norm
+from .llm_assist import LLMAssistant, LLMSettings
 from .memory import BattleMemory
 from .model import build_mon, dicts, first, species_of
 from .opponent import OpponentModel
 from .validation import DataLog, safe_print
 
-_VERSION = "2.0.1"
+_VERSION = "3.1.0"
 
 
 class Budget:
@@ -48,6 +50,12 @@ class Budget:
 
     def remaining(self) -> float:
         return self.deadline - time.monotonic()
+
+
+def _bounded(value, limit: int = 4000):
+    """JSON-safe copy of a server value for the log, or a truncated string if it is large."""
+    text = json.dumps(value, default=str)
+    return json.loads(text) if len(text) <= limit else text[:limit] + "...(truncated)"
 
 
 def _server_deadline_seconds(raw: dict) -> float | None:
@@ -85,6 +93,9 @@ class GameMemory:
         self.opponent = OpponentModel()
         self.battle.listeners.append(self.opponent.observe)
         self.think_time = 0.0  # cumulative battle decision time (our share of the bank)
+        self.last_prediction: dict | None = None
+        self.llm_stats = {"calls": 0, "changed": 0, "errors": 0, "skipped": 0, "latency_ms": 0.0,
+                          "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
 
     # ---- cards ----
     def _by_species(self, ids: list[str], species: str) -> dict | None:
@@ -158,9 +169,16 @@ class PokemonAgent:
         self.config = config or CONFIGS.get(os.environ.get("POKEMON_AGENT_CONFIG", ""), DEFAULT)
         self.memory = GameMemory()
         self.memory.opponent.epsilon = self.config.opp_epsilon
+        # Optional selective LLM assistance (default off; see llm_assist.py and .env.example).
+        settings = LLMSettings.from_env()
+        self.llm_mode = settings.mode
+        self.memory.llm = LLMAssistant(settings) if settings.mode != "off" else None
+        self.memory.llm_time_left = None
         self.log_enabled = os.environ.get("POKEMON_LOG", "1") != "0"
         self.log_dir = Path(os.environ.get("POKEMON_LOG_DIR", "logs/pokemon"))
         self._log_path: Path | None = None
+        self._final_logged = False
+        self._stateless_logged_at: int | None = None
         self.stats = {"decisions": 0, "fallbacks": 0, "max_ms": 0.0, "total_ms": 0.0}
 
     # ------------------------------------------------------------------
@@ -182,6 +200,7 @@ class PokemonAgent:
                 self._validate_lineup(decision, first_action)
             elif kind == "doubles_turn":
                 template = first_action.input["action"]
+                self.memory.llm_time_left = self._llm_time_left(raw, started)
                 decision, notes, info = battle.decide(template, obs, self.memory, self.rng, self.config,
                                                       self._battle_budget(raw))
                 self._validate_doubles(decision, template)
@@ -191,6 +210,7 @@ class PokemonAgent:
                 decision, source = actions[0], "first-legal (unknown action kind)"
         except Exception as exc:  # never lose a game to our own bug
             source = f"FALLBACK ({type(exc).__name__}: {exc})"
+            info = {"traceback": traceback.format_exc(limit=6)}
             safe_print(f"[pokemon] {source}")
             decision = self._fallback(actions)
             self.stats["fallbacks"] += 1
@@ -202,6 +222,83 @@ class PokemonAgent:
         self.stats["max_ms"] = max(self.stats["max_ms"], elapsed * 1000)
         self._log(state, context, kind, decision, notes, source, elapsed, info)
         return decision
+
+    # ------------------------------------------------------------------
+    def on_action_result(self, result, context=None) -> None:
+        """SDK hook: called after every play_action with the server's answer.
+
+        While the game continues the answer carries the post-move state. Once the move
+        ends the game, the SDK documents that the answer carries NO post-move state
+        (runner.py: "once it's over ... it doesn't"), so an answer without a state and
+        without an error is treated as the final one and logged with whatever terminal
+        fields it has. The seat whose move did not end the game gets no final answer at
+        all (the SDK reads the result itself), so only one seat may have this line; the
+        authoritative outcome is always the console line / platform result."""
+        try:
+            if not isinstance(result, dict) or "error" in result:
+                return
+            has_state = isinstance(result.get("state"), dict)
+            state = result["state"] if has_state else {}
+            obs = state.get("observation") if isinstance(state.get("observation"), dict) else {}
+            # Diagnostic (3.1.0): the two self-play matches after 3.0.0 produced no match_result
+            # line, so record the SHAPE of every answer (no contents) to learn how the official
+            # server reports the end of a battle.
+            if self.log_enabled:
+                self._write_log({
+                    "kind": "action_result", "keys": sorted(result.keys())[:20], "has_state": has_state,
+                    "state_keys": sorted(state.keys())[:30] if has_state else None,
+                    "is_terminal": result.get("is_terminal", state.get("is_terminal")),
+                    "status": result.get("status", state.get("status")), "phase": state.get("phase"),
+                    "observation_type": type(state.get("observation")).__name__ if has_state else None,
+                    "obs_finished": obs.get("finished"), "obs_won": obs.get("won"), "obs_lost": obs.get("lost"),
+                    "obs_turn": obs.get("turn"), "waiting_for_action": obs.get("waiting_for_action"),
+                }, context)
+            finished = bool(obs.get("finished") or state.get("is_terminal") or result.get("is_terminal")
+                            or result.get("status") in ("completed", "finished") or not has_state)
+            if not finished or self._final_logged:
+                return
+            if has_state:
+                self._final_logged = True
+            elif self._stateless_logged_at == self.stats["decisions"]:
+                return
+            else:
+                # A state-less answer is final per the SDK; if a decision still follows
+                # (an unexpected server variant), the later match_result line supersedes it.
+                self._stateless_logged_at = self.stats["decisions"]
+            terminal = {k: result.get(k) for k in ("is_terminal", "returns", "termination_reason", "winner",
+                                                    "winners", "outcome", "result", "verdicts") if k in result}
+            entry = {
+                "kind": "match_result",
+                "source": "post-move state" if has_state else "final play_action answer (no state)",
+                "result_keys": sorted(result.keys())[:40],
+                "terminal_fields": _bounded(terminal),
+                "won": obs.get("won"), "lost": obs.get("lost"), "finished": obs.get("finished"),
+                "status": result.get("status") or state.get("status"),
+                "turn": obs.get("turn"), "battle_tag": obs.get("battle_tag"),
+                "decisions": self.stats["decisions"], "fallbacks": self.stats["fallbacks"],
+                "mean_decision_ms": round(self.stats["total_ms"] / max(1, self.stats["decisions"]), 1),
+                "max_decision_ms": round(self.stats["max_ms"], 1),
+                "data_quality": self.memory.datalog.summary(),
+                "opponent_model": self.memory.opponent.accuracy(),
+                "llm": {"mode": self.llm_mode, **self.memory.llm_stats},
+                "last_protocol_lines": (obs.get("protocol_log") or [])[-25:],
+            }
+            self._write_log(entry, context)
+        except Exception as exc:  # logging must never break play
+            safe_print(f"[pokemon] result log error: {exc}")
+
+    def _llm_time_left(self, raw: dict, started: float) -> float | None:
+        """Seconds an optional LLM call may use: the server's decision clock minus what we
+        already spent, and at most a tenth of the remaining bank (+10 s). None = no clock info."""
+        obs = raw.get("observation") if isinstance(raw, dict) else None
+        clock = obs.get("clock") if isinstance(obs, dict) else None
+        if not isinstance(clock, dict) or not isinstance(clock.get("decision_seconds_left"), (int, float)):
+            return None
+        t = float(clock["decision_seconds_left"]) - (time.monotonic() - started)
+        bank = clock.get("bank_seconds_left")
+        if isinstance(bank, (int, float)):
+            t = min(t, float(bank) / 10.0 + 10.0)
+        return t
 
     def _battle_budget(self, raw: dict) -> Budget:
         """min(config cap, server deadline - 5 s safety, a fair share of the 420 s bank).
@@ -389,6 +486,32 @@ class PokemonAgent:
         warnings = self.memory.datalog.drain()
         if not self.log_enabled:
             return
+        raw = getattr(state, "raw", {}) or {}
+        entry = {
+            "agent_version": _VERSION,
+            "agent_config": self.config.name,
+            "llm_mode": self.llm_mode,
+            "showdown_data_commit": data.SHOWDOWN_COMMIT,
+            "phase": getattr(state, "phase", ""),
+            "kind": kind,
+            "turn": self.memory.turn,
+            "elapsed_ms": round(elapsed * 1000, 1),
+            "source": source,
+            "decision": decision if isinstance(decision, dict) else getattr(decision, "action_id", str(decision)),
+            "top_candidates": notes,
+            "info": info or {},
+            "data_warnings": warnings,
+            "data_quality": self.memory.datalog.summary(),
+            "opponent_model": self.memory.opponent.accuracy() if kind == "doubles_turn" else None,
+            "memory": self.memory.battle.snapshot() if kind == "doubles_turn" else None,
+            "observation": raw.get("observation"),
+            "legal_actions": [getattr(a, "raw", {}) for a in getattr(state, "legal_actions", [])][:40],
+        }
+        self._write_log(entry, context, state)
+
+    def _write_log(self, entry: dict, context=None, state=None) -> None:
+        if not self.log_enabled:
+            return
         try:
             if self._log_path is None:
                 self.log_dir.mkdir(parents=True, exist_ok=True)
@@ -400,26 +523,7 @@ class PokemonAgent:
                     sid = f"{sid}_seat{seat}"  # self-play: one file per seat
                 sid = re.sub(r"[^A-Za-z0-9._-]", "_", str(sid))[:120]  # valid file name on Windows too
                 self._log_path = self.log_dir / f"{sid}.jsonl"
-            raw = getattr(state, "raw", {}) or {}
-            entry = {
-                "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "agent_version": _VERSION,
-                "agent_config": self.config.name,
-                "phase": getattr(state, "phase", ""),
-                "kind": kind,
-                "turn": self.memory.turn,
-                "elapsed_ms": round(elapsed * 1000, 1),
-                "source": source,
-                "decision": decision if isinstance(decision, dict) else getattr(decision, "action_id", str(decision)),
-                "top_candidates": notes,
-                "info": info or {},
-                "data_warnings": warnings,
-                "data_quality": self.memory.datalog.summary(),
-                "opponent_model": self.memory.opponent.accuracy() if kind == "doubles_turn" else None,
-                "memory": self.memory.battle.snapshot() if kind == "doubles_turn" else None,
-                "observation": raw.get("observation"),
-                "legal_actions": [getattr(a, "raw", {}) for a in getattr(state, "legal_actions", [])][:40],
-            }
+            entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), **entry}
             with self._log_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry, default=str) + "\n")
         except Exception as exc:  # logging must never break play

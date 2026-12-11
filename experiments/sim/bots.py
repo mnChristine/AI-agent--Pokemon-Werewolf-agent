@@ -6,7 +6,7 @@ import os
 import random
 
 from agent.pokemon import data
-from agent.pokemon.data import DEX, norm
+from agent.pokemon.data import dex_lookup, norm
 
 os.environ.setdefault("POKEMON_LOG", "0")
 
@@ -42,7 +42,7 @@ class RandomBot:
 
 
 def _bst(species: str) -> float:
-    e = DEX.get(norm(species))
+    e = dex_lookup(species)
     return sum(e["stats"].values()) if e else 400
 
 
@@ -62,7 +62,7 @@ class GreedyBot:
             return {"type": "select_lineup", "bring": roster[:4], "leads": roster[:2]}
         out, taken = [], None
         for slot in a.input["action"]["slots"]:
-            me = DEX.get(norm((slot.get("active") or {}).get("species", "")))
+            me = dex_lookup((slot.get("active") or {}).get("species", ""))
             best, best_v = None, -1.0
             for o in slot["options"]:
                 if o["type"] != "move" or o.get("category") == "status":
@@ -76,7 +76,7 @@ class GreedyBot:
                 for t in o.get("target_options") or []:
                     if t["side"] != "opponent":
                         continue
-                    foe = DEX.get(norm(t["species"]))
+                    foe = dex_lookup(t["species"])
                     eff = data.effectiveness(o["move_type"], foe["types"]) if foe else 1.0
                     v = o["base_power"] * stab * eff * o["accuracy"] / 100
                     if v > best_v:
@@ -105,6 +105,14 @@ def factory(name: str, seed: int = 0):
         from experiments.baselines.pokemon_a import PokemonAgent as AgentA
 
         return lambda: AgentA(seed=seed)
+    if name == "V2":  # Agent D as shipped in 2.0.1 (hand-written knowledge tables)
+        from experiments.baselines.pokemon_v2_0_1 import PokemonAgent as AgentV2
+
+        return lambda: AgentV2(seed=seed)
+    if name == "V3":  # Agent D+ as shipped in 3.0.0 (before the mechanics-coverage round)
+        from experiments.baselines.pokemon_v3_0_0 import PokemonAgent as AgentV3
+
+        return lambda: AgentV3(seed=seed)
     from agent.pokemon import PokemonAgent
     from agent.pokemon.config import CONFIGS
 

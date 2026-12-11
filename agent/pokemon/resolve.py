@@ -28,12 +28,13 @@ control, HP) — a two-ply *static* evaluation, not a simulated second turn.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Callable
 
 from . import data
 from .data import norm
-from .engine import Field, best_damage, damage, speed
+from .engine import Field, best_damage, contact_recoil, damage, held_item, speed, status_block
 from .model import Mon, Move
 
 G_FLOOR = 0.4
@@ -63,6 +64,7 @@ class Unit:
     switched_out: Mon | None = None  # the Pokémon that left (keeps its HP)
     unknown_in: bool = False  # foe switched to an unknown Pokémon
     redirect: float = 0.0
+    stamina: float = 0.0  # expected Stamina Def stages gained this turn
 
     def p_alive(self) -> float:
         hp = max(self.hp0 + self.heal, 0.0)
@@ -75,8 +77,22 @@ class Unit:
             p_ko *= 0.15
         return 1.0 - p_ko
 
-    def hp_after(self) -> float:
-        return max(0.0, min(1.0, self.hp0 + self.heal - self.dmg))
+    def hp_after(self, fld: Field | None = None) -> float:
+        hp = max(0.0, min(1.0, self.hp0 + self.heal - self.dmg))
+        if hp <= 0:
+            return 0.0
+        item = held_item(self.mon)
+        berry = data.HEAL_BERRY.get(item)
+        if berry and self.hp0 > berry[1] >= hp:  # crossed the threshold this turn and survived
+            hp += berry[0]
+        # End-of-turn residuals (Leftovers, Black Sludge, Grassy Terrain).
+        if item == "leftovers" or (item == "blacksludge" and "poison" in self.mon.types):
+            hp += 1 / 16
+        elif item == "blacksludge":
+            hp -= 1 / 8
+        if fld is not None and norm(fld.terrain).startswith("grassy") and self.mon.grounded():
+            hp += 1 / 16
+        return max(0.0, min(1.0, hp))
 
 
 @dataclass
@@ -102,18 +118,24 @@ def _weight(params: Params, side: str, mon: Mon) -> float:
     return params.weights(side, mon) if params.weights else 100.0
 
 
+def _status_factor(mon: Mon, st: str) -> float:
+    if mon.effective_ability() == "guts" and st in ("brn", "psn", "tox", "par"):
+        # Guts: x1.5 Attack and no burn halving; only the residual chip (or paralysis' speed) remains.
+        return 0.97 if st != "par" else 0.9
+    if st == "brn":
+        return STATUS_FACTOR["brn_phys"] if mon.physical else STATUS_FACTOR["brn"]
+    return STATUS_FACTOR.get(st, 1.0)
+
+
 def _g(unit_hp: float, p_alive: float, mon: Mon, extra_status: dict[str, float] | None = None) -> float:
     f = G_FLOOR + (1 - G_FLOOR) * unit_hp
     st = mon.status
-    if st == "brn":
-        f *= STATUS_FACTOR["brn_phys"] if mon.physical else STATUS_FACTOR["brn"]
-    elif st in STATUS_FACTOR:
-        f *= STATUS_FACTOR[st]
+    if st:
+        f *= _status_factor(mon, st)
     if extra_status:
         for s, p in extra_status.items():
             if p and not st:
-                key = "brn_phys" if s == "brn" and mon.physical else s
-                f *= 1 - p * (1 - STATUS_FACTOR.get(key, 1.0))
+                f *= 1 - p * (1 - _status_factor(mon, s))
     atk_stage = mon.boosts.get("atk" if mon.physical else "spa", 0)
     f *= 1 + 0.10 * max(-3, min(3, atk_stage))
     f *= 1 + 0.04 * max(-3, min(3, mon.boosts.get("def", 0) + mon.boosts.get("spd", 0)) / 2)
@@ -132,7 +154,7 @@ def state_value(me: dict[int, Mon], foes: dict[int, Mon], bench_me: list[Mon], b
 
 def _order_key(act: Act, fld: Field) -> tuple:
     tailwind = fld.my_tailwind if act.unit.side == "me" else fld.opp_tailwind
-    s = speed(act.unit.mon, tailwind=tailwind)
+    s = speed(act.unit.mon, tailwind=tailwind, field=fld)
     if fld.trick_room:
         s = -s
     tie = 0 if act.unit.side == "foe" else 1  # foes win ties
@@ -144,7 +166,8 @@ def resolve(me_units: dict[int, Unit], foe_units: dict[int, Unit], acts: list[Ac
     # Helping Hand (+5) and redirection (+2) apply to the whole turn.
     hh = {}
     for a in acts:
-        if a.move_id in data.HELPING_HAND:
+        if a.move_id in data.HELPING_HAND and not any(
+                t.mon.effective_ability() == "goodasgold" for t in a.targets if t is not a.unit):
             hh[(a.unit.side, a.unit.slot)] = 1.0
         if a.move_id in data.REDIRECT:
             a.unit.redirect = 1.0
@@ -192,8 +215,19 @@ def resolve(me_units: dict[int, Unit], foe_units: dict[int, Unit], acts: list[Ac
             d = damage(u.mon, a.move, t.mon, fld, spread=a.spread and len(a.targets) > 1)
             if t.unknown_in:
                 d *= UNKNOWN_SWITCH_IN_DAMAGE
-            hit = p_act * acc * (1 - t.p_protect) * boost
+            landed = p_act * acc * (1 - t.p_protect)
+            if t.stamina and a.move.category == "physical":
+                s0 = max(0, t.mon.boosts.get("def", 0))
+                d *= (2 + s0) / (2 + s0 + t.stamina)  # earlier hits this turn already raised its Defense
+            hit = landed * boost
             t.dmg += hit * d
+            if not t.unknown_in:
+                # Rocky Helmet / Rough Skin hurt the attacker on contact.
+                u.dmg += landed * contact_recoil(u.mon, t.mon, a.move)
+                if t.mon.effective_ability() == "stamina":
+                    t.stamina += landed
+                    t.boosts["def"] = t.boosts.get("def", 0) + landed
+                _defiant(t, mid, landed)
             if mid in data.FAKE_OUT and not t.acted and "ghost" not in t.mon.types \
                     and t.mon.effective_ability() not in ("innerfocus", "armortail", "dazzling", "queenlymajesty"):
                 t.p_flinch = min(1.0, t.p_flinch + hit)
@@ -208,6 +242,16 @@ def resolve(me_units: dict[int, Unit], foe_units: dict[int, Unit], acts: list[Ac
                 t.boosts["spe"] = t.boosts.get("spe", 0) - p_act * (1 - t.p_protect)
 
 
+def _defiant(t: Unit, mid: str, p: float) -> None:
+    """Defiant / Competitive: +2 Atk / SpA when a foe's move lowers one of its stats."""
+    if mid not in data.TARGET_DROPS or p <= 0 or held_item(t.mon) == "clearamulet":
+        return
+    ab = t.mon.effective_ability()
+    if ab in ("defiant", "competitive"):
+        stat = "atk" if ab == "defiant" else "spa"
+        t.boosts[stat] = t.boosts.get(stat, 0) + 2 * p
+
+
 def _redirector(target: Unit, side_units: dict[int, Unit]) -> Unit | None:
     for u in side_units.values():
         if u is not target and u.redirect and u.p_alive() > 0:
@@ -218,8 +262,16 @@ def _redirector(target: Unit, side_units: dict[int, Unit]) -> Unit | None:
 def _support(a: Act, p_act: float, me_units, foe_units) -> None:
     mid = a.move_id
     u = a.unit
-    for t in a.targets:
-        hit = p_act * (1 - (t.p_protect if t.side != u.side else 0.0)) * (min(a.move.accuracy, 100) / 100 or 1.0)
+    for t0 in a.targets:
+        hit = p_act * (1 - (t0.p_protect if t0.side != u.side else 0.0)) * (min(a.move.accuracy, 100) / 100 or 1.0)
+        block = status_block(u.mon, t0.mon, mid) if a.move.category == "status" else ""
+        t = t0
+        if block == "bounce":
+            t = u  # Magic Bounce: the move hits its user instead
+        elif block:
+            continue
+        if t.side != u.side:
+            _defiant(t, mid, hit)
         if mid in data.SLEEP and not t.mon.status and not (mid in data.POWDER and "grass" in t.mon.types):
             p = hit * data.SLEEP[mid] / 100 * (0.5 if mid == "yawn" else 1.0)
             t.p_sleep = min(1.0, t.p_sleep + (p if not t.acted else 0.0))
@@ -316,10 +368,9 @@ def evaluate(me: dict[int, Mon], foes: dict[int, Mon], bench_me: dict[str, Mon],
     return _value_after(me_units, foe_units, bench_me, bench_foe, fld, params, acts) - v_now - tempo
 
 
-def _post_mon(u: Unit) -> Mon:
+def _post_mon(u: Unit, fld: Field | None = None) -> Mon:
     m = u.mon
-    clone = Mon(m.species, m.types, m.base, m.actual, m.ability, m.item, m.moves, u.hp_after(), m.hp_certain,
-                m.status, dict(m.boosts), m.fainted, m.sources)
+    clone = dataclasses.replace(m, hp=u.hp_after(fld), boosts=dict(m.boosts))
     for k, v in u.boosts.items():
         clone.boosts[k] = int(round(max(-6, min(6, clone.boosts.get(k, 0) + v))))
     return clone
@@ -335,7 +386,7 @@ def _value_after(me_units, foe_units, bench_me: dict[str, Mon], bench_foe: list[
         if u.switched_out is not None:
             bench_my.pop(norm(u.mon.species), None)
             bench_my[norm(u.switched_out.species)] = u.switched_out
-        pm = _post_mon(u)
+        pm = _post_mon(u, fld)
         post_me[s] = pm
         v += _weight(params, "me", u.mon) * _g(pm.hp, u.p_alive(), pm,
                                                {"slp": u.p_sleep, "brn": u.p_burn, "par": u.p_para})
@@ -348,7 +399,7 @@ def _value_after(me_units, foe_units, bench_me: dict[str, Mon], bench_foe: list[
             v -= _weight(params, "foe", out) * _g(out.hp, 1.0, out)
             v += 100 * u.dmg * 0.6
             continue
-        pf = _post_mon(u)
+        pf = _post_mon(u, fld)
         post_foe[p] = pf
         v -= _weight(params, "foe", u.mon) * _g(pf.hp, u.p_alive(), pf,
                                                 {"slp": u.p_sleep, "brn": u.p_burn, "par": u.p_para})
@@ -378,8 +429,8 @@ def _speed_balance(me: dict[int, Mon], foes: dict[int, Mon], fld: Field) -> floa
     s = 0.0
     for m in me.values():
         for f in foes.values():
-            a = speed(m, tailwind=fld.my_tailwind)
-            b = speed(f, tailwind=fld.opp_tailwind)
+            a = speed(m, tailwind=fld.my_tailwind, field=fld)
+            b = speed(f, tailwind=fld.opp_tailwind, field=fld)
             first = a < b if fld.trick_room else a > b
             s += 1 if first else -1
     return s

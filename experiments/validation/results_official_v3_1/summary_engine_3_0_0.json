@@ -1,0 +1,135 @@
+{
+  "streams": [
+    "12ea81cd-c161-4612-9264-de8e6a3b7d6a_seat0.jsonl:p1 (244 lines)",
+    "12ea81cd-c161-4612-9264-de8e6a3b7d6a_seat1.jsonl:p2 (244 lines)",
+    "1e22691f-de2e-4faf-808e-d8af349001b7_seat1.jsonl:p2 (176 lines)",
+    "4e67f555-1f0d-4863-a460-2eac247b6d36_seat0.jsonl:p1 (144 lines)",
+    "4e67f555-1f0d-4863-a460-2eac247b6d36_seat1.jsonl:p2 (143 lines)",
+    "50ca6fc3-b562-43b7-bd1e-6e1da3d1775c_seat0.jsonl:p1 (223 lines)",
+    "50ca6fc3-b562-43b7-bd1e-6e1da3d1775c_seat1.jsonl:p2 (222 lines)",
+    "5ede0017-a205-4af3-aa25-eda37fc813d7_seat0.jsonl:p1 (230 lines)",
+    "5ede0017-a205-4af3-aa25-eda37fc813d7_seat1.jsonl:p2 (230 lines)",
+    "6a0e1d96-5b4a-4144-bf92-108c67dcc9d5_seat0.jsonl:p1 (237 lines)",
+    "6a0e1d96-5b4a-4144-bf92-108c67dcc9d5_seat1.jsonl:p2 (236 lines)",
+    "869f2187-df1a-415e-871d-d65ec100b2fd_seat1.jsonl:p2 (178 lines)",
+    "9782216f-18a0-45c9-934f-d7d9b82cd501_seat0.jsonl:p1 (201 lines)",
+    "9782216f-18a0-45c9-934f-d7d9b82cd501_seat1.jsonl:p2 (201 lines)",
+    "b0de3b24-ad0a-465d-bc35-c36a0e659b69_seat1.jsonl:p2 (135 lines)",
+    "b532e02b-0362-4b27-8d5c-5f0ce315a0e9_seat0.jsonl:p1 (228 lines)",
+    "b532e02b-0362-4b27-8d5c-5f0ce315a0e9_seat1.jsonl:p2 (228 lines)",
+    "e5de2f30-32d6-4ecd-be6f-c478b356a22d.jsonl:p1 (311 lines)",
+    "e5de2f30-32d6-4ecd-be6f-c478b356a22d.jsonl:p2 (313 lines)",
+    "g2_seat0.jsonl:p1 (228 lines)",
+    "g2_seat1.jsonl:p2 (228 lines)"
+  ],
+  "actual_max_hp_vs_card_spread": {
+    "match": 116
+  },
+  "damage_own_side_exact": {
+    "in_range": 192
+  },
+  "damage_foe_side_percent": {
+    "in_range": 192
+  },
+  "damage_excluded_by_reason": {
+    "multi-hit move (checked as a total)": 74,
+    "fixed-damage move": 4,
+    "move with power-changing handler": 6
+  },
+  "agent_estimate": {
+    "hits": 369,
+    "mean_abs_error_pct_of_max_hp": 1.72,
+    "bias_pct_of_max_hp(pred-real)": 1.22,
+    "exact_formula_midpoint_mae_pct": 1.01,
+    "non_ko_hits": 297,
+    "non_ko_mae_pct": 2.14,
+    "non_ko_bias_pct": 1.51,
+    "non_ko_exact_midpoint_mae_pct": 1.25
+  },
+  "ko_curve": {
+    "hits": 369,
+    "brier": 0.0184,
+    "bins": {
+      "0": {
+        "n": 271,
+        "ko_rate": 0.0
+      },
+      "(0,1)": {
+        "n": 34,
+        "ko_rate": 0.265
+      },
+      "1": {
+        "n": 64,
+        "ko_rate": 0.984
+      }
+    }
+  },
+  "agent_estimate_by_mechanic": {
+    "eviolite": {
+      "hits": 4,
+      "mae_pct": 13.58,
+      "bias_pct": 13.58
+    },
+    "guts": {
+      "hits": 2,
+      "mae_pct": 11.65,
+      "bias_pct": 11.65
+    },
+    "protosynthesis": {
+      "hits": 10,
+      "mae_pct": 3.42,
+      "bias_pct": -0.8
+    },
+    "quarkdrive": {
+      "hits": 3,
+      "mae_pct": 7.04,
+      "bias_pct": -7.04
+    },
+    "ruin": {
+      "hits": 24,
+      "mae_pct": 7.66,
+      "bias_pct": 5.13
+    },
+    "sand_spd": {
+      "hits": 1,
+      "mae_pct": 3.66,
+      "bias_pct": 3.66
+    },
+    "(none of these)": {
+      "hits": 333,
+      "mae_pct": 1.15
+    }
+  },
+  "multi_hit_totals": {
+    "uses": 13,
+    "mae_pct": 11.65,
+    "loaded_dice_uses": 13,
+    "loaded_dice_mae_pct": 11.65
+  },
+  "turn_order": {
+    "consistent": 314,
+    "indeterminate": 105
+  },
+  "agent_speed_order": {
+    "consistent": 148,
+    "violation": 1
+  },
+  "residuals": {
+    "not_checked:recoil": 44,
+    "ok:itemsitrusberry": 7,
+    "ok:grassyterrain": 36,
+    "ok:itemleftovers": 57,
+    "ok:brn": 5,
+    "not_checked:itemrockyhelmet": 7,
+    "not_checked:drain": 3,
+    "ok:itemlifeorb": 10,
+    "not_checked:psn": 3
+  },
+  "other_checks": {
+    "spread_hit_in_range": 126,
+    "cant_frz": 1,
+    "cant_flinch": 14,
+    "friendly_fire_hit_in_range": 5,
+    "cant_slp": 2
+  }
+}

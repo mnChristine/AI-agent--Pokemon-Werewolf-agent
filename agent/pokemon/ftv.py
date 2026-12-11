@@ -35,7 +35,7 @@ def ftv(m: Mon, allies: list[Mon], foes: list[Mon], fld: Field | None = None) ->
         return 100.0
     offence = sum(min(best_damage(m, f, fld), 1.0) for f in foes) / len(foes)
     defence = sum(1.0 - min(best_damage(f, m, fld), 1.0) for f in foes) / len(foes)
-    fast = sum(1 for f in foes if (speed(m) > speed(f)) != fld.trick_room) / len(foes)
+    fast = sum(1 for f in foes if (speed(m, field=fld) > speed(f, field=fld)) != fld.trick_room) / len(foes)
     roles = min(3, len(roles_of(m) & SUPPORT_ROLES))
     kills = min(2, sum(1 for f in foes if best_damage(m, f, fld) >= max(f.hp, 0.05)))
     value = 60 + 60 * offence + 30 * defence + 20 * fast + 10 * roles + 15 * kills

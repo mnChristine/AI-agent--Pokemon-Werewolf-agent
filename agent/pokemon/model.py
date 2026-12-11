@@ -44,13 +44,7 @@ ACTUAL_STAT_KEYS = ("stats", "battle_stats", "actual_stats")
 
 DEFAULT_BASE = 80.0
 UNKNOWN_ITEM = {"unknownitem", "unknown", "none", ""}  # the server's placeholder for a hidden item
-NATURES = {  # nature -> (raised stat, lowered stat)
-    "lonely": ("atk", "def"), "brave": ("atk", "spe"), "adamant": ("atk", "spa"), "naughty": ("atk", "spd"),
-    "bold": ("def", "atk"), "relaxed": ("def", "spe"), "impish": ("def", "spa"), "lax": ("def", "spd"),
-    "timid": ("spe", "atk"), "hasty": ("spe", "def"), "jolly": ("spe", "spa"), "naive": ("spe", "spd"),
-    "modest": ("spa", "atk"), "mild": ("spa", "def"), "quiet": ("spa", "spe"), "rash": ("spa", "spd"),
-    "calm": ("spd", "atk"), "gentle": ("spd", "def"), "sassy": ("spd", "spe"), "careful": ("spd", "spa"),
-}
+NATURES = data.NATURES  # from the Showdown snapshot: nature -> (raised stat, lowered stat)
 # Unknown FOES are assumed somewhat stronger than average (conservative).
 CONSERVATIVE_FOE_BASE = {"hp": 85.0, "atk": 100.0, "def": 85.0, "spa": 100.0, "spd": 85.0, "spe": 95.0}
 
@@ -88,6 +82,10 @@ class Mon:
     boosts: dict[str, int] = field(default_factory=dict)
     fainted: bool = False
     sources: dict[str, str] = field(default_factory=dict)  # field -> server / cache / dex / default
+    side: str = ""  # "me" / "foe" on the board ("" = unknown); screens and Ruin need it
+    boost_stat: str = ""  # stat raised by Protosynthesis / Quark Drive, from the server log ("" = none seen)
+    item_consumed: bool = False  # the held item was used up / removed (Unburden, berries, Booster Energy)
+    allies_fainted: int = 0  # fainted team-mates (Supreme Overlord)
 
     @property
     def key(self) -> str:
@@ -97,7 +95,7 @@ class Mon:
     def known(self) -> bool:
         return self.sources.get("types") not in (None, "default") and self.sources.get("base") not in (None, "default")
 
-    def stat(self, name: str) -> float:
+    def stat(self, name: str, ignore_stages: bool = False) -> float:
         """Level-50 stat. Real battle stats are used as-is when known;
         otherwise a generic competitive spread is assumed from base stats."""
         if name in self.actual and name != "hp":
@@ -107,7 +105,7 @@ class Mon:
             if name == "hp":
                 return float(self.actual.get("hp", b + 85))  # ~ (2B+31+EV/4)/2 + 60 with ~84 EVs
             value = b + 52 if name in ("atk", "spa", "spe") else b + 30
-        stage = self.boosts.get(name, 0)
+        stage = 0 if ignore_stages else self.boosts.get(name, 0)
         if stage:
             value *= (2 + stage) / 2 if stage > 0 else 2 / (2 - stage)
         return value
@@ -129,15 +127,11 @@ class Mon:
         return "flying" not in self.types and self.effective_ability() != "levitate"
 
     def effective_ability(self) -> str:
+        """Known ability (server / cache), else the species' ability when the Showdown
+        snapshot lists exactly ONE possibility, else '' (unknown — never guessed)."""
         if self.ability:
             return self.ability if self.ability.isalnum() and self.ability.islower() else norm(self.ability)
-        if self.key in data.INTIMIDATE_SPECIES:
-            return "intimidate"
-        if self.key in data.PRANKSTER_SPECIES:
-            return "prankster"
-        if self.key in data.LEVITATE_SPECIES:
-            return "levitate"
-        return ""
+        return data.single_ability(self.species)
 
 
 # --------------------------------------------------------------------------
@@ -262,7 +256,7 @@ def read_move(m: Any, log: DataLog | None = None) -> Move | None:
     mid = norm(first(m, "move_id", "id", "move", "name", default=""))
     if not mid:
         return None
-    info = data.MOVE_DB.get(mid)
+    info = data.move_info(mid)
     server_type = first(m, "move_type", "type")
     server_cat = first(m, "category", "damage_class")
     server_bp = first(m, "base_power", "basePower", "power")
@@ -357,9 +351,17 @@ def build_mon(src: Any, cache: Any = None, *, foe: bool = False, log: DataLog | 
     if not mon.types:
         mon.sources["types"] = "default"
     if log is not None:
-        if mon.ability and mon.ability not in data.MODELLED_ABILITIES:
+        if mon.ability and mon.ability not in data.ABILITY_IDS:
+            log.unknown("ability", mon.ability)
+        elif mon.ability and mon.ability in data.PARTIAL:
+            log.unmodelled("ability", mon.ability, data.PARTIAL[mon.ability])
+        elif mon.ability and mon.ability not in data.MODELLED_ABILITIES:
             log.unmodelled("ability", mon.ability)
-        if mon.item and mon.item not in data.MODELLED_ITEMS:
+        if mon.item and mon.item not in data.ITEM_IDS:
+            log.unknown("item", mon.item)
+        elif mon.item and mon.item in data.PARTIAL:
+            log.unmodelled("item", mon.item, data.PARTIAL[mon.item])
+        elif mon.item and mon.item not in data.MODELLED_ITEMS:
             log.unmodelled("item", mon.item)
     if isinstance(src, dict):
         f = hp_fraction(src)

@@ -96,3 +96,24 @@ def test_attacks_have_real_value_with_live_accuracy():
     _, _, info = battle.decide(t, {}, a.memory, a.rng, a.config)
     best = info["eu_top"][0]
     assert "opponent" in best  # the chosen pair attacks a foe
+
+
+def _result_lines(agent):
+    import json
+
+    if agent._log_path is None or not agent._log_path.exists():
+        return []
+    return [r for r in map(json.loads, agent._log_path.read_text().splitlines()) if r["kind"] == "match_result"]
+
+
+def test_final_play_action_answer_without_state_is_logged_as_match_result():
+    a = PokemonAgent(seed=1)
+    a.choose_action(doubles_state([LIVE_MOVE, LIVE_PROTECT], [LIVE_PROTECT], active=("dondozo", "palafinhero")), CTX)
+    a.on_action_result({"state": {"observation": {"turn": 3}, "is_terminal": False}}, CTX)  # game goes on
+    a.on_action_result({"error": "STALE_STATE", "detail": "x"}, CTX)  # recovered refusal
+    assert _result_lines(a) == []
+    a.on_action_result({"accepted": True, "is_terminal": True, "returns": [1.0, 0.0]}, CTX)  # game over, no state
+    a.on_action_result({"accepted": True, "is_terminal": True, "returns": [1.0, 0.0]}, CTX)  # duplicate ignored
+    (line,) = _result_lines(a)
+    assert line["source"].startswith("final play_action answer")
+    assert line["terminal_fields"] == {"is_terminal": True, "returns": [1.0, 0.0]}

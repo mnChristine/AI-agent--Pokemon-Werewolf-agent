@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 from . import data
 from .data import norm
-from .engine import Field, best_damage, damage, generic_moves
+from .engine import Field, best_damage, damage, generic_moves, priority
 from .model import Mon, Move, read_move
 
 TEMP = 12.0
@@ -62,7 +62,7 @@ class FoeAction:
 def _category(move_id: str) -> str:
     if move_id in data.PROTECT:
         return "protect"
-    info = data.MOVE_DB.get(move_id)
+    info = data.move_info(move_id)
     if info and info["category"] != "status":
         return "attack"
     return "support"
@@ -225,7 +225,7 @@ class OpponentModel:
         danger = sum(min(best_damage(m, foe, fld), 1.0) for _, m in my_items)
         for m in moves:
             mid = m.id
-            prio = data.PRIORITY.get(mid, 0)
+            prio = priority(foe, m, fld)
             if mid in data.PROTECT:
                 streak = rec.protect_streak if rec is not None else 0
                 u = 80 * min(danger, foe.hp) - 18 - (45 if streak else 0)
@@ -268,8 +268,7 @@ class OpponentModel:
                 u = 14
             elif mid in data.HEAL:
                 u = 60 * max(0.0, 0.8 - foe.hp)
-            out.append(FoeAction(pos, "support", m, None, False, data.PRIORITY.get(mid, 0) + (
-                1 if foe.effective_ability() == "prankster" else 0), f"{foe.species}:{mid}", u))
+            out.append(FoeAction(pos, "support", m, None, False, priority(foe, m, fld), f"{foe.species}:{mid}", u))
         if not complete and not any(a.kind == "protect" for a in out):
             u = 80 * min(danger, foe.hp) - 24 - (45 if rec is not None and rec.protect_streak else 0)
             out.append(FoeAction(pos, "protect", Move("protect", "normal", "status", 0, 100, "assumed"), None, False,

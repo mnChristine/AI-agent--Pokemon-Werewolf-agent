@@ -1,0 +1,5 @@
+battles=11 files=18
+kind    mechanic               active_decisions battles log_events  holders
+ability thermalexchange                      26       3          0  baxcalibur
+item    flameorb                             23       2          2  ursaluna
+item    lightclay                             2       1          0  grimmsnarl

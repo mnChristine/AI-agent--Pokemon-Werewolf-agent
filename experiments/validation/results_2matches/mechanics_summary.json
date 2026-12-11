@@ -1,0 +1,63 @@
+{
+  "streams": [
+    "game1.jsonl:p1 (311 lines)",
+    "game1.jsonl:p2 (313 lines)",
+    "g2_seat0.jsonl:p1 (228 lines)",
+    "g2_seat1.jsonl:p2 (228 lines)"
+  ],
+  "actual_max_hp_vs_card_spread": {
+    "match": 34
+  },
+  "damage_own_side_exact": {
+    "in_range": 46
+  },
+  "damage_foe_side_percent": {
+    "in_range": 46
+  },
+  "damage_excluded_by_reason": {},
+  "agent_estimate": {
+    "hits": 86,
+    "mean_abs_error_pct_of_max_hp": 1.03,
+    "bias_pct_of_max_hp(pred-real)": 0.64,
+    "exact_formula_midpoint_mae_pct": 0.85,
+    "non_ko_hits": 76,
+    "non_ko_mae_pct": 1.17,
+    "non_ko_bias_pct": 0.72,
+    "non_ko_exact_midpoint_mae_pct": 0.96
+  },
+  "ko_curve": {
+    "hits": 86,
+    "brier": 0.0101,
+    "bins": {
+      "0": {
+        "n": 72,
+        "ko_rate": 0.0
+      },
+      "1": {
+        "n": 10,
+        "ko_rate": 1.0
+      },
+      "(0,1)": {
+        "n": 4,
+        "ko_rate": 0.0
+      }
+    }
+  },
+  "turn_order": {
+    "consistent": 72,
+    "indeterminate": 24
+  },
+  "residuals": {
+    "not_checked:recoil": 12,
+    "ok:itemleftovers": 24,
+    "not_checked:drain": 2,
+    "not_checked:itemrockyhelmet": 1,
+    "ok:itemlifeorb": 3,
+    "ok:itemsitrusberry": 1
+  },
+  "other_checks": {
+    "cant_slp": 2,
+    "spread_hit_in_range": 28,
+    "cant_flinch": 2
+  }
+}

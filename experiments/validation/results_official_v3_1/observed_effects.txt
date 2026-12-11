@@ -1,0 +1,20 @@
+-9264-de8e6a3b7d6a_seat0.jsonl p1 battle-gen9vgc2025regi-1284 ?
+-9264-de8e6a3b7d6a_seat1.jsonl p2 battle-gen9vgc2025regi-1284 ?
+-808e-d8af349001b7_seat1.jsonl p2 battle-gen9vgc2025regi-1293 ?
+-a460-2eac247b6d36_seat0.jsonl p1 battle-gen9vgc2025regi-1299 ?
+-a460-2eac247b6d36_seat1.jsonl p2 battle-gen9vgc2025regi-1299 ?
+-bd1e-6e1da3d1775c_seat0.jsonl p1 battle-gen9vgc2025regi-1281 ?
+-bd1e-6e1da3d1775c_seat1.jsonl p2 battle-gen9vgc2025regi-1281 ?
+-aa25-eda37fc813d7_seat0.jsonl p1 battle-gen9vgc2025regi-1302 ?
+-aa25-eda37fc813d7_seat1.jsonl p2 battle-gen9vgc2025regi-1302 ?
+-bf92-108c67dcc9d5_seat0.jsonl p1 battle-gen9vgc2025regi-1272 ?
+-bf92-108c67dcc9d5_seat1.jsonl p2 battle-gen9vgc2025regi-1272 ?
+-871d-d65ec100b2fd_seat1.jsonl p2 battle-gen9vgc2025regi-1290 ?
+-934f-d7d9b82cd501_seat0.jsonl p1 battle-gen9vgc2025regi-1287 ?
+-934f-d7d9b82cd501_seat1.jsonl p2 battle-gen9vgc2025regi-1287 ?
+-bc35-c36a0e659b69_seat1.jsonl p2 battle-gen9vgc2025regi-1296 ?
+-8d5c-5f0ce315a0e9_seat0.jsonl p1 battle-gen9vgc2025regi-1269 ?
+-8d5c-5f0ce315a0e9_seat1.jsonl p2 battle-gen9vgc2025regi-1269 ?
+6-4ecd-be6f-c478b356a22d.jsonl p1 battle-gen9vgc2025regi-1266 ?
+{'our move failed': 4, 'our move blocked by Good as Gold': 2, 'our attacker hurt by Rocky Helmet': 7, 'our hit raised foe Archaludon Def (Stamina)': 16}
+{'fail': Counter({'Protect': 4}), 'goodasgold': Counter({'Helping Hand': 2})}

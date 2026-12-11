@@ -24,7 +24,7 @@ import random
 from dataclasses import dataclass, field
 
 from agent.pokemon import data
-from agent.pokemon.data import DEX, norm
+from agent.pokemon.data import norm
 
 from .cards import move_info
 
@@ -103,10 +103,18 @@ class SimMon:
 
 
 def make_mon(card: dict) -> SimMon:
-    entry = DEX[norm(card["species"])]
+    """Battle-ready Pokemon from a card: base stats and types from the Showdown
+    snapshot, real stats from the card's EVs / IVs / nature when it lists them."""
+    entry = data.dex_lookup(card["species"])
     base = entry["stats"]
-    physical = base["atk"] >= base["spa"]
-    stats = calc_stats(base, base["spe"] >= 90, physical)
+    stats = None
+    if isinstance(card.get("evs"), dict):
+        from agent.pokemon.model import _stats_from_spread
+
+        stats = {k: int(v) for k, v in _stats_from_spread(base, card).items()}
+    if not stats:
+        physical = base["atk"] >= base["spa"]
+        stats = calc_stats(base, base["spe"] >= 90, physical)
     m = SimMon(entry["name"], list(entry["types"]), stats, norm(card.get("item", "")), norm(card.get("ability", "")),
                [norm(x) for x in card["moves"]])
     m.hp = m.max_hp = stats["hp"]

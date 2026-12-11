@@ -298,12 +298,13 @@ def test_memory_is_fresh_per_agent():
 # ---------------------------------------------------------------- router
 
 def test_router_sends_pokemon_to_pokemon_agent_and_werewolf_elsewhere():
-    from agent.agent import TeamAgent, _FirstLegal
+    from agent.agent import TeamAgent
+    from agent.pokemon import PokemonAgent
+    from agent.werewolf import WerewolfAgent
 
     t = TeamAgent()
     d = t.choose_action(lineup_state(ROSTER), CTX)
     assert d["type"] == "select_lineup"
+    assert isinstance(t._delegate(CTX), PokemonAgent)
     w = TeamAgent()
-    ww_state = FakeState([FakeAction("3", "Vote 3")], "moving", {}, game_name="werewolf")
-    assert w.choose_action(ww_state, Ctx(game_type="werewolf")).action_id == "3"
-    assert isinstance(w._delegate, _FirstLegal)
+    assert isinstance(w._delegate(Ctx(game_type="werewolf")), WerewolfAgent)  # the specialist, not a placeholder

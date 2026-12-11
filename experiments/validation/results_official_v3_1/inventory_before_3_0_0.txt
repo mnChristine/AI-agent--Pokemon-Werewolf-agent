@@ -1,0 +1,25 @@
+battles=11 files=18
+kind    mechanic               active_decisions battles log_events  holders
+ability quarkdrive                          108      10          4  ironbundle,ironhands,ironvaliant
+item    loadeddice                           90       4          0  baxcalibur,dragonite
+ability stamina                              70       4         21  archaludon
+item    mentalherb                           63       5          0  tornadus
+item    rockyhelmet                          59       4          7  amoonguss,indeedeef
+ability protosynthesis                       45       6          8  fluttermane,greattusk
+ability magicbounce                          37       6          0  hatterene
+ability thermalexchange                      26       3          0  baxcalibur
+item    flameorb                             23       2          2  ursaluna
+ability vesselofruin                         21       3          3  tinglu
+ability goodasgold                           19       2          2  gholdengo
+ability roughskin                            19       2          0  garchomp
+item    eviolite                              9       1          0  porygon2
+ability download                              9       1          1  porygon2
+item    lumberry                              7       1          0  salamence
+item    electricseed                          5       1          0  farigiraf
+item    blacksludge                           5       1          3  toxapex
+item    aguavberry                            4       1          0  sneasler
+ability unburden                              4       1          0  sneasler
+ability beadsofruin                           4       1          1  chiyu
+item    chopleberry                           2       1          0  tyranitar
+item    lightclay                             2       1          0  grimmsnarl
+ability supremeoverlord                       1       1          1  kingambit

@@ -24,25 +24,6 @@ from .model import Mon, build_mon
 
 DENIAL = 0.25
 
-# Roles a species usually brings when the card doesn't list its moves.
-ROLE_HINTS: dict[str, set[str]] = {
-    "incineroar": {"fakeout", "intimidate", "partingshot"}, "rillaboom": {"fakeout", "grassyglide"},
-    "amoonguss": {"spore", "ragepowder"}, "tornadus": {"tailwind", "prankster"}, "whimsicott": {"tailwind", "prankster"},
-    "indeedeef": {"followme", "trickroom"}, "farigiraf": {"trickroom"}, "hatterene": {"trickroom"},
-    "cresselia": {"trickroom"}, "porygon2": {"trickroom"}, "dusclops": {"trickroom"}, "oranguru": {"trickroom"},
-    "landorustherian": {"intimidate"}, "gyarados": {"intimidate"}, "arcanine": {"intimidate"},
-    "arcaninehisui": {"intimidate"}, "salamence": {"intimidate"}, "hitmontop": {"fakeout", "intimidate"},
-    "scrafty": {"fakeout", "intimidate"}, "grimmsnarl": {"prankster", "screens"}, "murkrow": {"tailwind", "prankster"},
-    "pelipper": {"tailwind"}, "talonflame": {"tailwind"}, "kilowattrel": {"tailwind"}, "corviknight": {"tailwind"},
-    "ogerponhearthflame": {"followme"}, "ogerponwellspring": {"followme"}, "ogerpon": {"followme"},
-    "ogerponcornerstone": {"followme"}, "maushold": {"followme"}, "clefairy": {"followme"},
-    "sinistcha": {"ragepowder", "trickroom"}, "kangaskhan": {"fakeout"}, "kangaskhanmega": {"fakeout"},
-    "mienshao": {"fakeout"}, "weavile": {"fakeout"}, "ambipom": {"fakeout"}, "sableye": {"fakeout", "prankster"},
-    "ironhands": {"fakeout"}, "smeargle": {"spore", "followme"}, "torkoal": {"sun"}, "ninetales": {"sun"},
-    "politoed": {"rain"}, "tyranitar": {"sand"}, "ninetalesalola": {"veil"}, "dragonite": {"extremespeed"},
-    "ursaluna": {"slowattacker"}, "ursalunabloodmoon": {"slowattacker"}, "kingambit": {"slowattacker"},
-    "glimmora": {"spread"}, "chiyu": {"spread"}, "fluttermane": {"spread"},
-}
 ROLE_VALUE = {
     "fakeout": 12, "intimidate": 12, "tailwind": 11, "trickroom": 11, "followme": 10, "ragepowder": 10,
     "spore": 10, "prankster": 4, "partingshot": 3, "screens": 5, "veil": 5, "sun": 4, "rain": 4, "sand": 2,
@@ -52,7 +33,7 @@ ROLE_VALUE = {
 
 
 def roles_of(mon: Mon) -> set[str]:
-    roles = set(ROLE_HINTS.get(mon.key, set()))
+    roles: set[str] = set()  # derived from the card's / server's moves and ability only
     ids = {m.id for m in mon.moves}
     for mid in ids:
         if mid in data.FAKE_OUT:
@@ -101,7 +82,7 @@ def standalone(mon: Mon) -> float:
     if not mon.known:
         power *= 0.9  # we know little about it: be a bit careful
     role_score = sum(ROLE_VALUE.get(r, 0) for r in roles_of(mon))
-    return power + role_score + data.META_BONUS.get(mon.key, 0)
+    return power + role_score + data.meta_bonus(mon.key)  # Showdown doubles tier (data.py)
 
 
 def weak_to(mon: Mon, attack_type: str) -> bool:

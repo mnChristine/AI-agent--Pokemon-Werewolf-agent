@@ -51,10 +51,12 @@ class DataLog:
         self._warn(key, f"WARNING unknown {kind} '{name}': no server data and not in the local tables")
         self.unknowns[key] += 1
 
-    def unmodelled(self, kind: str, name: str) -> None:
+    def unmodelled(self, kind: str, name: str, partial: str = "") -> None:
         key = f"unmodelled:{kind}:{name}"
         if key not in self.unmodelled_seen:
-            self._warn(key, f"INFO {kind} '{name}' is known but its effect is not modelled")
+            msg = (f"INFO {kind} '{name}' is only partly modelled: {partial}" if partial
+                   else f"INFO {kind} '{name}' is known but its effect is not modelled")
+            self._warn(key, msg)
             self.unmodelled_seen.add(key)
 
     def drain(self) -> list[str]:

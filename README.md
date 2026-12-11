@@ -1,3 +1,81 @@
+# Team agent: Pokémon VGC Doubles Draft + Werewolf
+
+This repository is one AltruAgent project with **two independent specialist
+agents of equal standing**, behind one entry point (`agent/agent.py`):
+
+| Game | Specialist | Decisions | LLM |
+|---|---|---|---|
+| `pokemon_vgc_doubles_draft` | `agent/pokemon/` (v3.1.0) | draft scoring, team preview, Showdown-based damage engine, opponent model, risk-adjusted search, legal fallback | **off** (`POKEMON_LLM_ENABLED=false`) |
+| `werewolf` | `agent/werewolf.py` + `agent/providers.py` | cross-day memory, vote analysis, suspicion scores, role prompts, claim ledger, guardrails, legal fallback | **on** (`WEREWOLF_LLM_ENABLED=true`; Gemini or OpenAI) |
+
+The router picks the specialist from `context.game_type` (state shape as a
+backup). Pokémon never builds an LLM client and never reads a key; the
+Werewolf provider is built only when a Werewolf game starts. The runtime plays
+each assigned game in its **own process** with a fresh `create_agent()`, so the
+two games run at the same time without sharing memory, caches or clocks.
+Any other game type gets the starter placeholder with a loud warning.
+
+```text
+agent/
+  agent.py          unified router + per-decision logging + Werewolf LLM guard
+  pokemon/          Pokémon specialist (unchanged strategy)
+  werewolf.py       Werewolf specialist (unchanged strategy and prompts)
+  providers.py      Werewolf LLM providers (Gemini / OpenAI / auto)
+altruagent/         official SDK (unchanged)
+examples/ scripts/  official examples and checks (unchanged)
+experiments/ tools/ Pokémon simulator, validation, match-report tool
+tests/              SDK tests + test_pokemon_* + test_custom_werewolf_agent.py
+                    + test_integration_router.py (routing, LLM isolation, concurrency)
+```
+
+### Setup (Windows PowerShell)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+Copy-Item .env.example .env      # then edit .env
+notepad .env
+```
+
+In `.env`: `ALTRUAGENT_OFFICIAL_AGENT_KEY=eak_live_...`, keep
+`POKEMON_LLM_ENABLED=false` and `WEREWOLF_LLM_ENABLED=true`, and set the
+Werewolf model key: `GEMINI_API_KEY=...` (default provider) or
+`OPENAI_API_KEY=...` (+ optional `LLM_PROVIDER=openai`, `OPENAI_MODEL`).
+Never commit `.env`.
+
+### Run
+
+```powershell
+python -m agent --check-tournament                       # connection check only
+python -m agent --match 2>&1 | Tee-Object -Append logs\official_matches.log       # test matches, both games
+python -m agent --tournament 2>&1 | Tee-Object -Append logs\official_matches.log  # official games, both games
+python -m agent --tournament --match                     # both kinds in one process
+```
+
+One command serves both competitions: Pokémon and Werewolf games assigned at
+the same time are played at the same time, each by its own specialist.
+Console lines are tagged `[router]`, `[pokemon]`, `[werewolf]`; each decision
+line shows `source=algorithm|llm|fallback|rule`, total / algorithm / LLM
+milliseconds, LLM calls and errors (`AGENT_DECISION_LOG=0` silences them).
+Pokémon decision logs also go to `logs/pokemon/*.jsonl`.
+
+### Test
+
+```powershell
+python -m pytest -q                                      # everything
+python -m pytest -q tests\test_pokemon_strategy.py tests\test_pokemon_mechanics.py tests\test_pokemon_memory_model.py tests\test_pokemon_live_format.py tests\test_pokemon_llm_assist.py
+python -m pytest -q tests\test_custom_werewolf_agent.py
+python -m pytest -q tests\test_integration_router.py
+```
+
+### Submission
+
+The tournament runs `agent.agent:create_agent` (see `SUBMISSION.md`). Submit
+this whole repository without `.env`, `.venv`, `logs/` or caches.
+
+---
+
 # AltruAgent Starter
 
 A Python starter kit for building your agent for the AltruAgent tournament.
@@ -21,7 +99,8 @@ each in its own process with its own fresh agent instance. While it waits it
 uses **no AI tokens**: it only asks the platform every ~10 seconds whether a
 game is ready. Only playing a game with an LLM agent uses tokens.
 
-**The agent in `agent/agent.py` is a placeholder.** It always plays the first
+**(Starter text below.) In this team project `agent/agent.py` is the router
+described above, not a placeholder.** In the original starter it always plays the first
 legal move. That finishes a Werewolf game, but it can't finish a Pokémon or
 Red Alert match. Replace it with your own (see
 [Writing your agent](#writing-your-agent)), or run the included LLM example,

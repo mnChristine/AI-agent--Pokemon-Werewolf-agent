@@ -1,0 +1,24 @@
+[
+  {
+    "agent": "D",
+    "opponent": "V3",
+    "games": 80,
+    "mode": "log",
+    "card_mode": "rich",
+    "win_rate": 0.55,
+    "ci95": [
+      0.441,
+      0.654
+    ],
+    "mean_decision_ms": 18.0,
+    "max_decision_ms": 74.1,
+    "invalid_rate": 0.0,
+    "error_rate": 0.0,
+    "timeout_rate": 0.0,
+    "fallback_rate": 0.0,
+    "unknown_entities_per_game": 0.0,
+    "opp_category_acc": 0.697,
+    "opp_move_acc": 0.497,
+    "seconds": 24.1
+  }
+]

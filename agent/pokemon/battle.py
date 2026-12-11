@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 
 from . import data
 from .data import norm
-from .engine import Field, attack_moves, best_damage, damage, matchup, moves_first
+from .engine import Field, attack_moves, best_damage, damage, matchup, moves_first, priority, status_block
 from .model import Mon, Move, build_mon, dicts, first, hp_fraction, read_move, species_of, status_of
 
 KO_BASE = 35.0  # value of removing a foe, on top of the damage itself
@@ -125,6 +125,10 @@ def _apply_record(mon: Mon, rec, turn: int) -> None:
         mon.ability, mon.sources["ability"] = rec.ability, "cache"
     if not mon.item and rec.item and not rec.item_consumed:
         mon.item, mon.sources["item"] = rec.item, "cache"
+    if rec.item_consumed and mon.sources.get("item") != "server":
+        mon.item_consumed = True  # eaten / used / knocked off (the card still lists it)
+    if rec.boost_stat:
+        mon.boost_stat = rec.boost_stat
     mon.fainted = rec.fainted or mon.hp <= 0.0
 
 
@@ -188,8 +192,19 @@ def read_board(slots: list[dict], obs: object, gm) -> Board:
         _apply_record(f, bm.known(FOE, sp), bm.turn)
         if not f.fainted:
             foe_bench.append(f)
+    my_fainted = sum(1 for r in bm.mine.values() if r.fainted)
+    foe_fainted = sum(1 for r in bm.foes.values() if r.fainted)
+    for m in list(me.values()) + list(bench.values()):
+        m.side, m.allies_fainted = ME, my_fainted
+    for m in list(foes.values()) + foe_bench:
+        m.side, m.allies_fainted = FOE, foe_fainted
+    ruin = tuple(sorted({(m.effective_ability(), m.key) for m in list(me.values()) + list(foes.values())
+                         if m.effective_ability() in data.RUIN_ABILITIES}))
+    screens = {side: frozenset(w for w in ("reflect", "lightscreen", "auroraveil") if f"{w}_{side}" in bm.field)
+               for side in (ME, FOE)}
     fld = Field(weather=bm.weather, terrain=bm.terrain, trick_room="trickroom" in bm.field,
-                my_tailwind="tailwind_me" in bm.field, opp_tailwind="tailwind_foe" in bm.field)
+                my_tailwind="tailwind_me" in bm.field, opp_tailwind="tailwind_foe" in bm.field,
+                ruin=ruin, my_screens=screens[ME], opp_screens=screens[FOE])
     threat = {}
     for pos, foe in foes.items():
         raw = {s: min(best_damage(foe, m, fld), 1.5) for s, m in me.items()}
@@ -237,11 +252,7 @@ def _move_candidates(board: Board, slot: int, opt: dict, memory) -> list[Cand]:
         acc = 1.0
     if mid in ("thunder", "hurricane") and "rain" in norm(board.field.weather):
         acc = 1.0
-    prio = data.PRIORITY.get(mid, 0)
-    if mid == "grassyglide" and norm(board.field.terrain).startswith("grassy"):
-        prio = 1
-    if norm(mon.ability) == "prankster" and move.category == "status":
-        prio = max(prio, 1)
+    prio = priority(mon, move, board.field)
     danger = incoming(board, slot)
     first_turn = memory.is_first_turn(mon.species)
 
@@ -404,6 +415,14 @@ def _move_candidates(board: Board, slot: int, opt: dict, memory) -> list[Cand]:
             c.value = 2
         if side == "ally" and mid not in (data.HELPING_HAND | data.SPEED_SUPPORT | data.HEAL | {"acupressure"}):
             c.value -= 30  # status moves aimed at our partner are almost always wrong
+        target_mon = foe if foe is not None else (ally if side == "ally" else None)
+        if target_mon is not None and move.category == "status":
+            block = status_block(mon, target_mon, mid, board.field)
+            if block:
+                # Good as Gold / Magic Bounce / immunities / cure berries / Mental Herb: the move does nothing
+                # (or comes back at us); never worth a turn.
+                c.kind = "status"
+                c.value = -40 if block == "bounce" else min(c.value, -20)
         out.append(c)
     return out
 
@@ -501,9 +520,16 @@ def _valid(c0: Cand, c1: Cand, slots: list[dict]) -> bool:
     return True
 
 
+_ALLY_OK = data.ALLY_SUPPORT | data.HEAL | {"pollenpuff"}
+
+
 def _hits_ally(c: Cand) -> bool:
-    return (c.kind not in ("switch", "pass", "protect") and c.move is not None and c.move.is_damaging
-            and isinstance(c.target, int) and c.target < 0 and c.move_id != "pollenpuff")
+    """A move aimed at our own partner that is not an ally-support move. Damaging ones hurt it;
+    status ones (e.g. Parting Shot, Taunt) hurt it or waste the turn. Stage 2 scores a status
+    move on the ally like the same move on a foe (neither changes HP), so the guard keeps
+    such ties from being settled by noise (seen when replaying a real log: Parting Shot -> ally)."""
+    return (c.kind not in ("switch", "pass", "protect") and c.move is not None
+            and isinstance(c.target, int) and c.target < 0 and c.move_id not in _ALLY_OK)
 
 
 def _spec(c: Cand) -> dict:
@@ -586,6 +612,46 @@ def decide(template: dict, observation: object, gm, rng: random.Random | None = 
                               for x in results[:4]]
             info["foe_prediction"] = [
                 {"p": round(p, 3), **{str(pos): a.label for pos, a in b.items()}} for p, b in predictions[:4]]
+            # Optional selective LLM assistance: it may only pick one of these scored, legal candidates.
+            llm = getattr(gm, "llm", None)
+            if llm is not None:
+                idx, linfo = llm.consider(board, results, predictions, gm.llm_stats,
+                                          getattr(gm, "llm_time_left", None), forced_only)
+                pick = results[idx]
+                best = (pick[3], pick[4], pick[5])
+                linfo["final"] = f"{pick[4].label} | {pick[5].label}"
+                info["llm"] = linfo
     _, c0, c1 = best
+    info["prediction_check"] = _check_last_prediction(board, gm)
+    info["predicted_damage"] = _predicted_damage(board, c0, c1)
+    gm.last_prediction = {"turn": board.turn, "foes": {
+        board.foes[p].species: {"hp_before": round(board.foes[p].hp, 3), "expected_damage": d}
+        for p, d in info["predicted_damage"].items() if p in board.foes}}
     gm.record_turn(board, c0, c1)
     return {"type": "doubles_turn", "slot_0": c0.action, "slot_1": c1.action}, notes, info
+
+
+def _predicted_damage(board: Board, c0: Cand, c1: Cand) -> dict[int, float]:
+    """Expected damage (fraction of max HP) our chosen pair deals to each foe,
+    ignoring the foes' replies (Protect / switch) — logged for later comparison."""
+    out: dict[int, float] = {}
+    for c in (c0, c1):
+        for pos, d in c.dmg.items():
+            out[pos] = round(out.get(pos, 0.0) + d, 3)
+    return out
+
+
+def _check_last_prediction(board: Board, gm) -> list[dict]:
+    """Last turn's predicted damage vs the HP the server reports now (same foes only)."""
+    last = getattr(gm, "last_prediction", None)
+    if not last or last.get("turn") != board.turn - 1:
+        return []
+    now = {m.species: m for m in board.foes.values()}
+    out = []
+    for sp, pred in last["foes"].items():
+        cur = now.get(sp)
+        if cur is None or cur.sources.get("hp") not in ("server", "cache"):
+            continue
+        out.append({"foe": sp, "hp_before": pred["hp_before"], "hp_now": round(cur.hp, 3),
+                    "predicted_damage": pred["expected_damage"], "observed_drop": round(pred["hp_before"] - cur.hp, 3)})
+    return out
